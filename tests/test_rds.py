@@ -739,12 +739,12 @@ class TestConstruction:
 
     def test_default_240k(self):
         d = RDSDecoder(240_000)
-        assert d._decim_factor == 20
-        assert abs(d._internal_rate - 12_000) < 1
+        assert d._decim_factor == 12
+        assert abs(d._internal_rate - 20_000) < 1
 
     def test_baseband_192k(self):
         d = RDSDecoder(192_000)
-        assert d._decim_factor == max(1, 192_000 // 11875)
+        assert d._decim_factor == max(1, 192_000 // 19_000)
         assert d._internal_rate > 0
         assert abs(d._bits_per_sample - 1187.5 / d._internal_rate) < 1e-10
 

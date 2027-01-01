@@ -92,11 +92,11 @@ def check_for_update(
     for rel in releases:
         if rel.get("draft"):
             continue
-        if rel.get("prerelease") and not include_prereleases:
-            continue
         try:
             ver = _norm(rel.get("tag_name", ""))
         except InvalidVersion:
+            continue
+        if (rel.get("prerelease") or ver.is_prerelease) and not include_prereleases:
             continue
         asset = next(
             (a for a in rel.get("assets", []) if _ASSET_RE.search(a.get("name", ""))),
@@ -137,23 +137,31 @@ def download_asset(
     name = os.path.basename(url.split("?", 1)[0]) or "AccessDR-setup.exe"
     path = os.path.join(dest_dir, name)
     req = urllib.request.Request(url, headers=_HEADERS)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        total = int(resp.headers.get("Content-Length") or 0)
-        done = 0
-        with open(path, "wb") as fh:
-            while True:
-                if cancel_cb is not None and cancel_cb():
-                    fh.close()
-                    try:
-                        os.remove(path)
-                    except OSError:
-                        pass
-                    return None
-                chunk = resp.read(65536)
-                if not chunk:
-                    break
-                fh.write(chunk)
-                done += len(chunk)
-                if progress_cb is not None:
-                    progress_cb(done, total)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            total = int(resp.headers.get("Content-Length") or 0)
+            done = 0
+            with open(path, "wb") as fh:
+                while True:
+                    if cancel_cb is not None and cancel_cb():
+                        fh.close()
+                        try:
+                            os.remove(path)
+                        except OSError:
+                            pass
+                        return None
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    done += len(chunk)
+                    if progress_cb is not None:
+                        progress_cb(done, total)
+    except Exception:
+        try:
+            if os.path.exists(path):
+                os.remove(path)
+        except OSError:
+            pass
+        raise
     return path

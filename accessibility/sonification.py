@@ -87,12 +87,13 @@ class Sonification:
         self._spectrum_avg: Optional[np.ndarray] = None  # EMA-smoothed spectrum
         self._lock       = threading.Lock()
         self._stream: Optional["sd.OutputStream"] = None
+        self._stream_gen = 0                   # guards stale finished_callback
         self._phase      = 0.0                 # fractional cycle, carried across blocks
         self._sweep_pos  = 0.0                 # 0.0–1.0 across spectrum
         self._running    = False
         self._is_snapshot = False              # True → stop after one full sweep
         self._amp_smooth = 0.0                 # smoothed amplitude carried between blocks
-        self._freq_smooth = 0.0                # smoothed pitch carried between blocks
+        self._freq_smooth = float(max(1, min_pitch))
 
         self._device = None                    # output device (name or index)
         self._on_finish_cb = None              # called (from audio thread) when sweep ends
@@ -118,18 +119,20 @@ class Sonification:
         """Update the current spectrum (dB array, length = FFT size).
 
         Applies exponential moving average across frames for stability.
-        Called from the DSP thread via wx.CallAfter — thread-safe via lock.
+        Replaces the stored array immutably so audio callback readers never
+        observe torn writes.
         """
+        arr = np.asarray(bins_db, dtype=np.float32).copy()
         with self._lock:
-            self._spectrum = bins_db.copy()
+            self._spectrum = arr
             # EMA smoothing: alpha derived from averaging time constant.
             # Typical DSP chunk interval is ~25 ms at 2.4 MSPS / 65536 samples.
             tc = max(1.0, self.spectrum_averaging_ms)
             alpha = min(1.0, 25.0 / tc)  # ~25 ms per frame estimate
-            if self._spectrum_avg is None or len(self._spectrum_avg) != len(bins_db):
-                self._spectrum_avg = bins_db.copy()
+            if self._spectrum_avg is None or len(self._spectrum_avg) != len(arr):
+                self._spectrum_avg = arr
             else:
-                self._spectrum_avg += alpha * (bins_db - self._spectrum_avg)
+                self._spectrum_avg = self._spectrum_avg + alpha * (arr - self._spectrum_avg)
 
     def start_sweep(self) -> None:
         """Begin continuous automatic sweep (left → right, repeating)."""
@@ -140,6 +143,7 @@ class Sonification:
         self._sweep_pos   = 0.0
         self._phase       = 0.0
         self._amp_smooth  = 0.0
+        self._freq_smooth = float(max(1, self.min_pitch))
         self._running     = True
         self._open_stream()
 
@@ -152,6 +156,7 @@ class Sonification:
         self._sweep_pos   = 0.0
         self._phase       = 0.0
         self._amp_smooth  = 0.0
+        self._freq_smooth = float(max(1, self.min_pitch))
         self._running     = True
         self._open_stream()
 
@@ -165,6 +170,7 @@ class Sonification:
         self._probe_active = True
         self._phase        = 0.0
         self._amp_smooth   = 0.0
+        self._freq_smooth  = float(max(1, self.min_pitch))
         self._running      = True
         self._is_snapshot  = False
         self._open_stream()
@@ -182,13 +188,16 @@ class Sonification:
         """Stop sonification audio immediately."""
         self._running = False
         self._probe_active = False
-        if self._stream is not None:
+        with self._lock:
+            self._stream_gen += 1
+            stream = self._stream
+            self._stream = None
+        if stream is not None:
             try:
-                self._stream.stop()
-                self._stream.close()
+                stream.stop()
+                stream.close()
             except Exception:      # noqa: BLE001
                 pass
-            self._stream = None
 
     @property
     def sweep_pos(self) -> float:
@@ -205,16 +214,16 @@ class Sonification:
         spectrum_averaging_ms: Optional[float] = None,
         pitch_smoothing_ms: Optional[float] = None,
     ) -> None:
-        if min_pitch  is not None:
-            self.min_pitch   = min_pitch
-        if max_pitch  is not None:
-            self.max_pitch   = max_pitch
+        if min_pitch is not None:
+            self.min_pitch = max(1, int(min_pitch))
+        if max_pitch is not None:
+            self.max_pitch = max(self.min_pitch + 1, int(max_pitch))
         if sweep_speed is not None:
-            self.sweep_speed = sweep_speed
+            self.sweep_speed = max(0.1, float(sweep_speed))
         if spectrum_averaging_ms is not None:
-            self.spectrum_averaging_ms = spectrum_averaging_ms
+            self.spectrum_averaging_ms = max(0.0, float(spectrum_averaging_ms))
         if pitch_smoothing_ms is not None:
-            self.pitch_smoothing_ms = pitch_smoothing_ms
+            self.pitch_smoothing_ms = max(0.0, float(pitch_smoothing_ms))
 
     # ------------------------------------------------------------------
     # Internal
@@ -225,6 +234,9 @@ class Sonification:
             return                 # already running
         if not _SD_AVAILABLE:
             return
+        with self._lock:
+            self._stream_gen += 1
+            gen = self._stream_gen
         try:
             kwargs: dict = dict(
                 samplerate=SAMPLE_RATE,
@@ -232,15 +244,22 @@ class Sonification:
                 dtype="float32",
                 blocksize=512,
                 callback=self._audio_callback,
-                finished_callback=self._stream_finished,
+                finished_callback=lambda g=gen: self._stream_finished(g),
             )
             if self._device is not None:
                 kwargs["device"] = self._device
-            self._stream = sd.OutputStream(**kwargs)
-            self._stream.start()
+            stream = sd.OutputStream(**kwargs)
+            with self._lock:
+                if gen != self._stream_gen:
+                    stream.close()
+                    return
+                self._stream = stream
+            stream.start()
         except Exception as exc:   # noqa: BLE001
             logger.error("Could not open sonification stream: %s", exc)
-            self._stream = None
+            with self._lock:
+                if gen == self._stream_gen:
+                    self._stream = None
 
     def _audio_callback(
         self,
@@ -258,7 +277,7 @@ class Sonification:
 
         outdata[:] = 0.0
 
-        if spectrum is None or not self._running:
+        if spectrum is None or len(spectrum) == 0 or not self._running:
             raise sd.CallbackStop()
 
         # --- Probe mode: fixed-position tone for spectrum cursor ---
@@ -267,7 +286,7 @@ class Sonification:
             return
 
         bins          = len(spectrum)
-        sweep_samples = max(1, int(SAMPLE_RATE * self.sweep_speed))
+        sweep_samples = max(1, int(SAMPLE_RATE * max(0.1, self.sweep_speed)))
 
         # Raw sweep positions for this block (may cross 1.0 for snapshot)
         pos_raw = self._sweep_pos + np.arange(frames, dtype=np.float64) / sweep_samples
@@ -293,7 +312,7 @@ class Sonification:
         # --- Interpolate power at current sweep position ---
         noise_floor = float(np.percentile(spectrum, _NOISE_PERCENTILE))
 
-        bin_f  = pos_norm * (bins - 1)
+        bin_f  = pos_norm * max(0, bins - 1)
         bin_lo = bin_f.astype(np.intp)
         bin_hi = np.clip(bin_lo + 1, 0, bins - 1)
         frac   = bin_f - bin_lo
@@ -308,7 +327,6 @@ class Sonification:
         amp_raw = np.sqrt(above_floor) * MAX_AMP
 
         # One-pole IIR smoothing to prevent clicks at bin boundaries.
-        # ~3 ms time constant at 44100 Hz ≈ alpha 0.0075 per sample.
         _SMOOTH_ALPHA = 1.0 - math.exp(-1.0 / (SAMPLE_RATE * 0.003))
         amp = np.empty_like(amp_raw)
         amp[0] = self._amp_smooth + _SMOOTH_ALPHA * (amp_raw[0] - self._amp_smooth)
@@ -317,11 +335,13 @@ class Sonification:
         self._amp_smooth = float(amp[-1]) if n > 0 else self._amp_smooth
 
         # --- Pitch: power → frequency (logarithmic, perceptually uniform) ---
+        min_p = max(1.0, float(self.min_pitch))
+        max_p = max(min_p + 1.0, float(self.max_pitch))
         power_norm = np.clip(
             (amp_db - noise_floor) / _DYNAMIC_RANGE_DB, 0.0, 1.0,
         )
-        log_ratio = math.log(max(self.max_pitch, self.min_pitch + 1) / self.min_pitch)
-        freq_raw = self.min_pitch * np.exp(log_ratio * power_norm)
+        log_ratio = math.log(max_p / min_p)
+        freq_raw = min_p * np.exp(log_ratio * power_norm)
 
         # Pitch smoothing IIR (same as probe mode)
         _pitch_tc = max(0.001, self.pitch_smoothing_ms / 1000.0)
@@ -374,7 +394,7 @@ class Sonification:
 
         # Interpolate power at probe position
         noise_floor = float(np.percentile(spectrum, _NOISE_PERCENTILE))
-        bin_f  = pos_arr * (bins - 1)
+        bin_f  = pos_arr * max(0, bins - 1)
         bin_lo = bin_f.astype(np.intp)
         bin_hi = np.clip(bin_lo + 1, 0, bins - 1)
         frac   = bin_f - bin_lo
@@ -394,11 +414,13 @@ class Sonification:
         self._amp_smooth = float(amp[-1])
 
         # Pitch
+        min_p = max(1.0, float(self.min_pitch))
+        max_p = max(min_p + 1.0, float(self.max_pitch))
         power_norm = np.clip(
             (amp_db - noise_floor) / _DYNAMIC_RANGE_DB, 0.0, 1.0,
         )
-        log_ratio = math.log(max(self.max_pitch, self.min_pitch + 1) / self.min_pitch)
-        freq_raw = self.min_pitch * np.exp(log_ratio * power_norm)
+        log_ratio = math.log(max_p / min_p)
+        freq_raw = min_p * np.exp(log_ratio * power_norm)
 
         # Pitch smoothing IIR (configurable time constant)
         _pitch_tc = max(0.001, self.pitch_smoothing_ms / 1000.0)
@@ -426,8 +448,11 @@ class Sonification:
         outdata[:n, 0] = gain_l.astype(np.float32) * tone
         outdata[:n, 1] = gain_r.astype(np.float32) * tone
 
-    def _stream_finished(self) -> None:
-        self._stream = None
+    def _stream_finished(self, gen: int) -> None:
+        with self._lock:
+            if gen != self._stream_gen:
+                return
+            self._stream = None
         cb = self._on_finish_cb
         if cb is not None:
             try:

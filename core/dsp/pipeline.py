@@ -121,8 +121,9 @@ class DSPPipeline:
         # Track the mode the demodulator was last built for
         self._demod_built_mode: str = mode
 
-        # Retune flag
+        # Retune / rebuild flags (processed on capture thread to avoid races)
         self._retune_pending = False
+        self._rebuild_pending = False
 
         # WFM kwargs for mode rebuilds
         self._wfm_kwargs = wfm_kwargs or {}
@@ -169,19 +170,12 @@ class DSPPipeline:
         wfm_kwargs: Optional[dict] = None,
         nfm_kwargs: Optional[dict] = None,
     ) -> None:
-        """Force-rebuild the demodulator with new parameters."""
+        """Request a demodulator rebuild on the capture thread (thread-safe)."""
         if wfm_kwargs is not None:
             self._wfm_kwargs = wfm_kwargs
         if nfm_kwargs is not None:
             self._nfm_kwargs = nfm_kwargs
-        kwargs = (
-            self._wfm_kwargs if self._mode == "WFM"
-            else self._nfm_kwargs if self._mode == "NFM"
-            else {}
-        )
-        self._demodulator = make_demodulator(
-            self._mode, self._baseband_rate, AUDIO_RATE, **kwargs,
-        )
+        self._rebuild_pending = True
 
     def notify_retune(self) -> None:
         """Called when the user retunes — resets stereo/RDS tracking."""
@@ -189,6 +183,8 @@ class DSPPipeline:
 
     def process(self, iq: np.ndarray) -> None:
         """Process one IQ chunk.  Called from the SDR capture thread."""
+        if len(iq) == 0:
+            return
         self._health_chunks += 1
         now = time.monotonic()
         if now - self._health_t >= 5.0:
@@ -207,8 +203,9 @@ class DSPPipeline:
             self._prev_au_ur = self._audio_underruns_getter()
             self._prev_au_or = self._audio_overruns_getter()
 
-        # Rebuild demodulator if mode changed
-        if self._mode != self._demod_built_mode:
+        # Rebuild demodulator if mode changed or parameter rebuild requested
+        if self._mode != self._demod_built_mode or self._rebuild_pending:
+            self._rebuild_pending = False
             self._demod_built_mode = self._mode
             kwargs = (
                 self._wfm_kwargs if self._mode == "WFM"
@@ -231,6 +228,8 @@ class DSPPipeline:
             chunk_s = self._chunk_size / max(self._sample_rate, 1)
             self._stereo_delay = max(1, int(0.3 / chunk_s))
             self._last_rds_station = ""
+            if hasattr(self._demodulator, "_prev_iq"):
+                self._demodulator._prev_iq = None
             rds = getattr(self._demodulator, "_rds", None)
             if rds is not None:
                 rds.reset()

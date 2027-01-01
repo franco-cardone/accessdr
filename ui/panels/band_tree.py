@@ -25,10 +25,11 @@ def group_order() -> list:
 
 
 def band_summary(s: Scene) -> str:
-    """Leaf label: name plus range and mode (so the mode is always visible)."""
+    """Leaf label: translated name plus range and mode (so mode is always visible)."""
+    name = _(s.name)
     if s.unbounded:
-        return s.name
-    return f"{s.name}  ({fmt_freq(s.freq_start)}–{fmt_freq(s.freq_end)}, {s.mode})"
+        return name
+    return f"{name}  ({fmt_freq(s.freq_start)}–{fmt_freq(s.freq_end)}, {s.mode})"
 
 
 def populate(tree: wx.TreeCtrl, root, store: SceneStore) -> None:
@@ -40,7 +41,7 @@ def populate(tree: wx.TreeCtrl, root, store: SceneStore) -> None:
     ordered = [g for g in group_order() if g in groups]
     ordered += [g for g in groups if g not in ordered]
     for g in ordered:
-        node = tree.AppendItem(root, g)
+        node = tree.AppendItem(root, _(g))
         for s in groups[g]:
             leaf = tree.AppendItem(node, band_summary(s))
             tree.SetItemData(leaf, s)

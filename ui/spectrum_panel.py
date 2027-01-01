@@ -80,6 +80,7 @@ class SpectrumPanel(wx.Panel):
         self.Bind(wx.EVT_PAINT, self._on_paint)
         self.Bind(wx.EVT_SIZE, self._on_size)
         self.Bind(wx.EVT_LEFT_DOWN, self._on_mouse_click)
+        self.Bind(wx.EVT_WINDOW_DESTROY, self._on_destroy)
 
         self._timer = wx.Timer(self)
         self.Bind(wx.EVT_TIMER, self._on_timer, self._timer)
@@ -153,6 +154,11 @@ class SpectrumPanel(wx.Panel):
     # Event handlers
     # ------------------------------------------------------------------
 
+    def _on_destroy(self, event: wx.WindowDestroyEvent) -> None:
+        if self._timer.IsRunning():
+            self._timer.Stop()
+        event.Skip()
+
     def _on_timer(self, _event: wx.TimerEvent) -> None:
         self.Refresh(eraseBackground=False)
 
@@ -161,14 +167,24 @@ class SpectrumPanel(wx.Panel):
         self.Refresh(eraseBackground=False)
         event.Skip()
 
+    def _zoom_pixel_bounds(self, px: int, pw: int) -> tuple[int, int]:
+        """Return (left_x, right_x) of the active zoom window in pixels."""
+        if self._zoom_level <= 0:
+            return px, px + pw
+        factor = 2 ** self._zoom_level
+        left_frac = 0.5 - 0.5 / factor
+        right_frac = 0.5 + 0.5 / factor
+        return px + int(left_frac * pw), px + int(right_frac * pw)
+
     def _on_mouse_click(self, event: wx.MouseEvent) -> None:
-        """Map mouse click x-coordinate to 0.0–1.0 cursor position."""
+        """Map mouse click x-coordinate to 0.0–1.0 cursor position in the active zoom view."""
         w, _h = self.GetClientSize()
         plot_w = w - _MARGIN_LEFT - _MARGIN_RIGHT
         if plot_w < 10:
             return
-        x = event.GetX() - _MARGIN_LEFT
-        pos = max(0.0, min(1.0, x / plot_w))
+        left_x, right_x = self._zoom_pixel_bounds(_MARGIN_LEFT, plot_w)
+        span_w = max(1, right_x - left_x)
+        pos = max(0.0, min(1.0, (event.GetX() - left_x) / span_w))
         self._cursor_pos = pos
         if self._on_cursor_click is not None:
             self._on_cursor_click(pos)
@@ -212,7 +228,9 @@ class SpectrumPanel(wx.Panel):
         if spectrum is None or len(spectrum) < 2:
             dc.SetTextForeground(_AXIS_COLOUR)
             dc.SetFont(wx.Font(10, wx.FONTFAMILY_DEFAULT, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL))
-            dc.DrawText("No spectrum data", plot_x + plot_w // 2 - 50, graph_y + graph_h // 2 - 8)
+            msg = _("No spectrum data")
+            tw, th = dc.GetTextExtent(msg)
+            dc.DrawText(msg, plot_x + (plot_w - tw) // 2, graph_y + (graph_h - th) // 2)
             return
 
         self._draw_spectrum(dc, spectrum, plot_x, graph_y, plot_w, graph_h)
@@ -286,15 +304,21 @@ class SpectrumPanel(wx.Panel):
         # Build point list
         points = list(zip(xs.tolist(), ys.tolist()))
 
+        # Zoom window pixel bounds (full plot width when zoom_level == 0)
+        left_x, right_x = self._zoom_pixel_bounds(px, pw)
+        zoom_w = max(1, right_x - left_x)
+        factor = 2 ** self._zoom_level if self._zoom_level > 0 else 1
+
         # Sweep cursor position
         sweep_pos = self._son.sweep_pos  # -1.0 if not sweeping
         sweeping = sweep_pos >= 0.0
 
         if sweeping:
-            cursor_x = px + int(sweep_pos * pw)
+            cursor_x = left_x + int(sweep_pos * zoom_w)
 
             # Split points at cursor: bright (played) vs dim (ahead)
-            split_idx = max(1, int(sweep_pos * len(points)))
+            split_frac = (cursor_x - px) / max(1, pw)
+            split_idx = max(1, min(len(points), int(split_frac * len(points))))
 
             # Draw dim portion (ahead of cursor)
             if split_idx < len(points):
@@ -320,13 +344,6 @@ class SpectrumPanel(wx.Panel):
 
         # Draw zoom boundaries when zoomed in
         if self._zoom_level > 0:
-            factor = 2 ** self._zoom_level
-            # Zoom region spans centre ± 1/(2·factor) of the plot width
-            left_frac = 0.5 - 0.5 / factor
-            right_frac = 0.5 + 0.5 / factor
-            left_x = px + int(left_frac * pw)
-            right_x = px + int(right_frac * pw)
-
             # Dim regions outside zoom
             dc.SetBrush(wx.Brush(_ZOOM_DIM_COLOUR))
             dc.SetPen(wx.TRANSPARENT_PEN)
@@ -340,7 +357,7 @@ class SpectrumPanel(wx.Panel):
 
         # Draw demod marker (yellow dashed vertical line)
         if self._demod_marker_pos is not None:
-            dx = px + int(self._demod_marker_pos * pw)
+            dx = left_x + int(self._demod_marker_pos * zoom_w)
             dc.SetPen(wx.Pen(_DEMOD_MARKER_COLOUR, 2, wx.PENSTYLE_SHORT_DASH))
             dc.DrawLine(dx, py, dx, py + ph)
             # "D" label
@@ -353,12 +370,13 @@ class SpectrumPanel(wx.Panel):
 
         # Draw probe cursor (orange vertical line)
         if self._cursor_pos is not None:
-            cx = px + int(self._cursor_pos * pw)
+            cx = left_x + int(self._cursor_pos * zoom_w)
             dc.SetPen(wx.Pen(_PROBE_CURSOR_COLOUR, 2))
             dc.DrawLine(cx, py, cx, py + ph)
             # Label with frequency
-            half_bw = self._sample_rate / 2.0
-            cursor_freq = (self._centre_hz - half_bw) + self._cursor_pos * self._sample_rate
+            zoom_span = self._sample_rate / factor
+            half_bw = zoom_span / 2.0
+            cursor_freq = (self._centre_hz - half_bw) + self._cursor_pos * zoom_span
             label = f"{cursor_freq / 1e6:.3f}"
             dc.SetTextForeground(_PROBE_CURSOR_COLOUR)
             font = wx.Font(8, wx.FONTFAMILY_DEFAULT, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)

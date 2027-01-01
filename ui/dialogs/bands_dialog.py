@@ -33,7 +33,7 @@ class BandsDialog(wx.Frame):
             title=_("Bands"),
             style=wx.DEFAULT_FRAME_STYLE | wx.FRAME_FLOAT_ON_PARENT,
         )
-        self.SetName("Bands dialog")
+        self.SetName(_("Bands dialog"))
 
         sizer = wx.BoxSizer(wx.VERTICAL)
         self._panel = ScenesPanel(

@@ -156,6 +156,10 @@ class Scanner:
     def is_running(self) -> bool:
         return self._running
 
+    @property
+    def holding(self) -> bool:
+        return self._hold
+
     # ------------------------------------------------------------------
     # Internal
     # ------------------------------------------------------------------
@@ -182,7 +186,10 @@ class Scanner:
                     continue
                 time.sleep(0.02)
 
-            self._skip = False
+            if self._skip:
+                self._skip = False
+                i += 1
+                continue
 
             if not self._running:
                 break
@@ -200,8 +207,15 @@ class Scanner:
                 logger.info("Signal found: %s", result)
                 if self.on_signal_found:
                     self._dispatch(self.on_signal_found, result)
-                # Hold briefly on found signal
-                time.sleep(1.5)
+                # Hold briefly on found signal, interruptible by stop/skip/hold.
+                remaining_steps = 75  # 75 * 0.02 s = 1.5 s
+                while remaining_steps > 0 and self._running and not self._skip:
+                    if self._hold:
+                        time.sleep(0.05)
+                        continue
+                    time.sleep(0.02)
+                    remaining_steps -= 1
+                self._skip = False
 
             i += 1
 

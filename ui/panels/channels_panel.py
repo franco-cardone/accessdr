@@ -39,7 +39,7 @@ class ChannelsPanel(wx.Panel):
         on_changed: Optional[Callable[[], None]] = None,
     ) -> None:
         super().__init__(parent)
-        self.SetName("Channels panel")
+        self.SetName(_("Channels panel"))
         self._store = store
         self._on_load_cb = on_load
         self._get_current_cb = get_current
@@ -61,10 +61,10 @@ class ChannelsPanel(wx.Panel):
         # --- Map selector row ---
         map_box = wx.StaticBox(self, label=_("Channel Map"))
         map_sizer = wx.StaticBoxSizer(map_box, wx.HORIZONTAL)
-        self._map_choice = wx.Choice(self, name="Channel map")
+        self._map_choice = wx.Choice(self, name=_("Channel map"))
         self._map_choice.Bind(wx.EVT_CHOICE, self._on_map_change)
-        new_map_btn = wx.Button(self, label=_("New Map"), name="New map")
-        del_map_btn = wx.Button(self, label=_("Delete Map"), name="Delete map")
+        new_map_btn = wx.Button(self, label=_("New Map"), name=_("New map"))
+        del_map_btn = wx.Button(self, label=_("Delete Map"), name=_("Delete map"))
         new_map_btn.Bind(wx.EVT_BUTTON, self._on_new_map)
         del_map_btn.Bind(wx.EVT_BUTTON, self._on_delete_map)
         map_sizer.Add(self._map_choice, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
@@ -76,7 +76,7 @@ class ChannelsPanel(wx.Panel):
         self._list = wx.ListCtrl(
             self,
             style=wx.LC_REPORT | wx.LC_SINGLE_SEL | wx.BORDER_SUNKEN,
-            name="Channels list",
+            name=_("Channels list"),
         )
         self._list.InsertColumn(0, _("Ch"), width=50)
         self._list.InsertColumn(1, _("Label"), width=200)
@@ -92,44 +92,44 @@ class ChannelsPanel(wx.Panel):
         grid.AddGrowableCol(1)
 
         grid.Add(wx.StaticText(self, label=_("Number:")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self._num_ctrl = wx.SpinCtrl(self, min=1, max=999, name="Channel number")
+        self._num_ctrl = wx.SpinCtrl(self, min=1, max=999, name=_("Channel number"))
         grid.Add(self._num_ctrl, 0)
 
         grid.Add(wx.StaticText(self, label=_("Label:")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self._label_ctrl = wx.TextCtrl(self, name="Channel label")
+        self._label_ctrl = wx.TextCtrl(self, name=_("Channel label"))
         grid.Add(self._label_ctrl, 1, wx.EXPAND)
 
         grid.Add(
             wx.StaticText(self, label=_("Frequency (MHz or kHz):")),
             0, wx.ALIGN_CENTER_VERTICAL,
         )
-        self._freq_ctrl = wx.TextCtrl(self, name="Channel frequency")
+        self._freq_ctrl = wx.TextCtrl(self, name=_("Channel frequency"))
         grid.Add(self._freq_ctrl, 1, wx.EXPAND)
 
         grid.Add(wx.StaticText(self, label=_("Modulation:")), 0, wx.ALIGN_CENTER_VERTICAL)
         mode_box = wx.BoxSizer(wx.HORIZONTAL)
-        self._mode_ctrl = wx.Choice(self, choices=MODES, name="Channel modulation")
+        self._mode_ctrl = wx.Choice(self, choices=MODES, name=_("Channel modulation"))
         self._mode_ctrl.SetSelection(0)
         self._mode_ctrl.Bind(wx.EVT_CHOICE, self._on_mode_change)
-        self._ms_btn = wx.Button(self, label=_("Settings…"), name="Channel modulation settings")
+        self._ms_btn = wx.Button(self, label=_("Settings…"), name=_("Channel modulation settings"))
         self._ms_btn.Bind(wx.EVT_BUTTON, self._on_mode_settings)
         mode_box.Add(self._mode_ctrl, 0, wx.RIGHT, 6)
         mode_box.Add(self._ms_btn, 0)
         grid.Add(mode_box, 0)
 
         grid.Add(wx.StaticText(self, label=_("Bandwidth:")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self._bw_ctrl = wx.Choice(self, name="Channel bandwidth")
+        self._bw_ctrl = wx.Choice(self, name=_("Channel bandwidth"))
         grid.Add(self._bw_ctrl, 0)
 
         grid.Add(wx.StaticText(self, label=_("Squelch sensitivity (0–10, optional):")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self._squelch_ctrl = wx.TextCtrl(self, name="Channel squelch sensitivity")
+        self._squelch_ctrl = wx.TextCtrl(self, name=_("Channel squelch sensitivity"))
         grid.Add(self._squelch_ctrl, 0)
 
         form_sizer.Add(grid, 0, wx.EXPAND | wx.ALL, 6)
 
         form_btns = wx.BoxSizer(wx.HORIZONTAL)
-        save_btn = wx.Button(self, label=_("Save Channel"), name="Save channel")
-        vfo_btn = wx.Button(self, label=_("Store Current VFO"), name="Store current VFO")
+        save_btn = wx.Button(self, label=_("Save Channel"), name=_("Save channel"))
+        vfo_btn = wx.Button(self, label=_("Store Current VFO"), name=_("Store current VFO"))
         save_btn.Bind(wx.EVT_BUTTON, self._on_save_channel)
         vfo_btn.Bind(wx.EVT_BUTTON, self._on_store_vfo)
         for b in (save_btn, vfo_btn):
@@ -139,12 +139,12 @@ class ChannelsPanel(wx.Panel):
 
         # --- Action buttons (Load / Move / Delete / Import / Export) ---
         btn_row = wx.BoxSizer(wx.HORIZONTAL)
-        load_btn = wx.Button(self, label=_("Load Selected"), name="Load selected channel")
-        up_btn = wx.Button(self, label=_("Move Up"), name="Move channel up")
-        down_btn = wx.Button(self, label=_("Move Down"), name="Move channel down")
-        del_btn = wx.Button(self, label=_("Delete Selected"), name="Delete selected channel")
-        imp_btn = wx.Button(self, label=_("Import…"), name="Import map")
-        exp_btn = wx.Button(self, label=_("Export…"), name="Export map")
+        load_btn = wx.Button(self, label=_("Load Selected"), name=_("Load selected channel"))
+        up_btn = wx.Button(self, label=_("Move Up"), name=_("Move channel up"))
+        down_btn = wx.Button(self, label=_("Move Down"), name=_("Move channel down"))
+        del_btn = wx.Button(self, label=_("Delete Selected"), name=_("Delete selected channel"))
+        imp_btn = wx.Button(self, label=_("Import…"), name=_("Import map"))
+        exp_btn = wx.Button(self, label=_("Export…"), name=_("Export map"))
         load_btn.Bind(wx.EVT_BUTTON, self._on_load_selected)
         up_btn.Bind(wx.EVT_BUTTON, lambda e: self._on_move(-1))
         down_btn.Bind(wx.EVT_BUTTON, lambda e: self._on_move(+1))
@@ -165,7 +165,7 @@ class ChannelsPanel(wx.Panel):
     # ------------------------------------------------------------------
 
     def _refresh_maps(self) -> None:
-        self._map_choice.Set([m.name for m in self._store.maps])
+        self._map_choice.Set([_(m.name) for m in self._store.maps])
         self._map_choice.SetSelection(self._store.active)
 
     def _refresh_list(self) -> None:
@@ -222,7 +222,7 @@ class ChannelsPanel(wx.Panel):
         self._notify_changed()
         cmap = self._store.active_map()
         if cmap is not None:
-            speech.output(_("Map {name}").format(name=cmap.name))
+            speech.output(_("Map {name}").format(name=_(cmap.name)))
 
     def _on_new_map(self, _event: wx.CommandEvent) -> None:
         dlg = wx.TextEntryDialog(self, _("Map name:"), _("New Channel Map"))
@@ -248,7 +248,7 @@ class ChannelsPanel(wx.Panel):
         self._refresh_list()
         self._notify_changed()
         if cmap is not None:
-            speech.output(_("Map {name} deleted.").format(name=cmap.name))
+            speech.output(_("Map {name} deleted.").format(name=_(cmap.name)))
 
     # ------------------------------------------------------------------
     # Channel events
@@ -305,6 +305,9 @@ class ChannelsPanel(wx.Panel):
             squelch_sensitivity = int(sq_text) if sq_text else None
         except ValueError:
             speech.output(_("Invalid squelch sensitivity."))
+            return
+        if squelch_sensitivity is not None and not (0 <= squelch_sensitivity <= 10):
+            speech.output(_("Squelch sensitivity must be between 0 and 10."))
             return
         # Upsert by number.
         existing = next((c for c in cmap.channels if c.number == number), None)
@@ -450,11 +453,13 @@ class ChannelsPanel(wx.Panel):
             try:
                 with open(fd.GetPath(), "r", encoding="utf-8") as fh:
                     data = json.load(fh)
+                if not isinstance(data, dict) or not isinstance(data.get("channels", []), list):
+                    raise ValueError("Invalid channel map format")
                 cmap = ChannelMap(
                     name=data.get("name", _("Imported")),
-                    channels=[Channel(**c) for c in data.get("channels", [])],
+                    channels=[Channel.from_dict(c) for c in data.get("channels", [])],
                 )
-            except (OSError, json.JSONDecodeError, TypeError, KeyError) as exc:
+            except (OSError, json.JSONDecodeError, TypeError, KeyError, ValueError) as exc:
                 speech.output(_("Import failed: {err}").format(err=exc))
                 return
         self._store.maps.append(cmap)
@@ -462,4 +467,4 @@ class ChannelsPanel(wx.Panel):
         self._refresh_maps()
         self._refresh_list()
         self._notify_changed()
-        speech.output(_("Map {name} imported.").format(name=cmap.name))
+        speech.output(_("Map {name} imported.").format(name=_(cmap.name)))

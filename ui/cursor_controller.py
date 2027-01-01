@@ -40,6 +40,7 @@ class CursorController:
         duck_cb: Callable[[float], None],
         freq_ctrl: wx.TextCtrl,
         is_active_cb: Callable[[], bool] = lambda: True,
+        get_spectrum_cb: Callable[[], Optional[np.ndarray]] = lambda: None,
     ) -> None:
         self._parent = parent
         self._settings = settings
@@ -51,6 +52,7 @@ class CursorController:
         self._freq_ctrl = freq_ctrl
         # The cursor/probe only operate where the spectrum is shown (VFO mode).
         self._is_active_cb = is_active_cb
+        self._get_spectrum_cb = get_spectrum_cb
 
         # Cursor state
         self._cursor_pos: float = 0.5
@@ -124,6 +126,9 @@ class CursorController:
         """Start the cursor probe tone at the current position."""
         if self._cursor_active:
             return
+        spec = self._get_spectrum_cb()
+        if spec is not None:
+            self._sonification.set_spectrum(self._spectrum.zoom_slice(spec))
         self._cursor_active = True
         self._cursor_last_time = time.monotonic()
         self._settings.sonification_enabled = True
@@ -183,7 +188,9 @@ class CursorController:
     # Discrete cursor movement
     # ------------------------------------------------------------------
 
-    def step_cursor(self, direction: int) -> None:
+    def step_cursor(
+        self, direction: int, last_spectrum: Optional[np.ndarray] = None
+    ) -> None:
         """Move the cursor by one discrete step and announce position."""
         step = self._settings.cursor_speed * 0.1
         self._cursor_pos += direction * step
@@ -191,12 +198,14 @@ class CursorController:
         self._panel.set_cursor(self._cursor_pos)
         if self._settings.demod_follows_cursor:
             self._update_offset_from_cursor()
-        self.speak_cursor()
+        spec = last_spectrum if last_spectrum is not None else self._get_spectrum_cb()
+        self.speak_cursor(spec)
 
     def speak_cursor(self, last_spectrum: Optional[np.ndarray] = None) -> None:
         """Speak the cursor's current frequency and power."""
+        spec = last_spectrum if last_spectrum is not None else self._get_spectrum_cb()
         freq_hz = self.cursor_freq()
-        db = self.cursor_db(last_spectrum)
+        db = self.cursor_db(spec)
         s_unit = s_meter(db)
         speech.output(
             _("{freq}, {db:.0f} dBFS, {s_unit}").format(

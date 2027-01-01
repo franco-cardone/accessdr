@@ -83,7 +83,7 @@ def freq_number(hz: int) -> str:
 
 
 _FREQ_RE = re.compile(
-    r"^\s*([0-9]+(?:\.[0-9]*)?)\s*(mhz|khz|hz)?\s*$",
+    r"^\s*([0-9]+(?:[.,][0-9]*)?)\s*(mhz|khz|hz)?\s*$",
     re.IGNORECASE,
 )
 
@@ -91,7 +91,8 @@ _FREQ_RE = re.compile(
 def parse_freq(text: str, default_unit: str = "mhz") -> int:
     """Parse a user-entered frequency string and return Hz.
 
-    *text* may contain an explicit unit suffix (``MHz``, ``kHz``, ``Hz``).
+    *text* may contain an explicit unit suffix (``MHz``, ``kHz``, ``Hz``)
+    and accepts either ``.`` or ``,`` as the decimal separator.
     When no suffix is present the *default_unit* is used.
 
     Raises :class:`ValueError` on unparseable input.
@@ -99,12 +100,12 @@ def parse_freq(text: str, default_unit: str = "mhz") -> int:
     m = _FREQ_RE.match(text)
     if not m:
         raise ValueError(f"Cannot parse frequency: {text!r}")
-    value = float(m.group(1))
+    value = float(m.group(1).replace(",", "."))
     unit = (m.group(2) or default_unit).lower()
     if unit == "mhz":
-        return int(value * 1_000_000)
+        return round(value * 1_000_000)
     if unit == "khz":
-        return int(value * 1_000)
+        return round(value * 1_000)
     if unit == "hz":
-        return int(value)
+        return round(value)
     raise ValueError(f"Unknown unit: {unit!r}")

@@ -44,32 +44,42 @@ except Exception:                  # noqa: BLE001
     logger.warning("sounddevice not available — audio output disabled")
 
 def resolve_wasapi_device(name: str):
-    """Resolve a device *name* to its WASAPI device index.
+    """Resolve a device *name* to its WASAPI output device index.
 
     sounddevice raises an error when a name matches multiple host APIs
-    (e.g. DirectSound *and* WASAPI).  This finds the WASAPI index explicitly.
-    Uses substring matching to handle truncated or suffixed device names.
-    Falls back to the default device if no WASAPI match is found.
+    (e.g. DirectSound *and* WASAPI).  This finds the WASAPI output index
+    explicitly (ignoring input-only devices so headsets never bind a mic).
+    Uses exact match first, then substring matching to handle truncated names.
+    Falls back to the default device if no output match is found.
     """
-    if not _SD_AVAILABLE:
-        return name
+    if not _SD_AVAILABLE or not name:
+        return None if not name else name
     try:
         wasapi_ids: set = set()
         for api in sd.query_hostapis():
             if "WASAPI" in api.get("name", ""):
                 wasapi_ids = set(api["devices"])
                 break
+        candidates = []
         for idx, dev in enumerate(sd.query_devices()):
+            if dev.get("max_output_channels", 0) <= 0:
+                continue
+            if wasapi_ids and idx not in wasapi_ids:
+                continue
             dev_name = dev.get("name", "")
-            if idx in wasapi_ids and (dev_name == name
-                                      or name in dev_name
-                                      or dev_name in name):
+            if not dev_name:
+                continue
+            if dev_name == name:
                 return idx
+            if name in dev_name or dev_name in name:
+                candidates.append(idx)
+        if candidates:
+            return candidates[0]
     except Exception:  # noqa: BLE001
         pass
-    # Name didn't match any WASAPI device — return None so sounddevice
+    # Name didn't match any output device — return None so sounddevice
     # uses the default output instead of crashing on an ambiguous name.
-    logger.warning("WASAPI device %r not found, using default output", name)
+    logger.warning("Output device %r not found, using default output", name)
     return None
 
 
@@ -185,7 +195,8 @@ class AudioRecorder:
             return
         try:
             resampled = _resample_channels(audio, self._src_rate, self._dst_rate)
-            pcm = (resampled * 32767.0).astype(np.int16)
+            clipped = np.clip(resampled, -1.0, 1.0)
+            pcm = (clipped * 32767.0).astype(np.int16)
             self._wav_file.writeframes(pcm.tobytes())
         except Exception:      # noqa: BLE001
             pass
@@ -262,13 +273,23 @@ class FfmpegRecorder:
         """Stop recording and wait for ffmpeg to finish."""
         self._recording = False
         if self._thread is not None:
-            # Sentinel to unblock the writer thread
-            self._queue.put(None)
+            # Drain queued chunks if full so putting the sentinel can never deadlock
+            # when ffmpeg has already exited on a broken pipe.
+            while self._thread.is_alive():
+                try:
+                    self._queue.put(None, timeout=0.1)
+                    break
+                except queue.Full:
+                    try:
+                        self._queue.get_nowait()
+                    except queue.Empty:
+                        pass
             self._thread.join(timeout=5)
             self._thread = None
         if self._proc is not None:
             try:
-                self._proc.stdin.close()
+                if self._proc.stdin is not None:
+                    self._proc.stdin.close()
             except Exception:  # noqa: BLE001
                 pass
             try:
@@ -284,7 +305,8 @@ class FfmpegRecorder:
             return
         try:
             resampled = _resample_channels(audio, self._src_rate, self._dst_rate)
-            pcm = (resampled * 32767.0).astype(np.int16).tobytes()
+            clipped = np.clip(resampled, -1.0, 1.0)
+            pcm = (clipped * 32767.0).astype(np.int16).tobytes()
             self._queue.put_nowait(pcm)
         except queue.Full:
             pass
@@ -338,7 +360,7 @@ class AudioOutput:
         self._audio_queue: queue.Queue = queue.Queue(maxsize=128)
         self._leftover = np.zeros((0, CHANNELS), dtype=np.float32)
         self._stream: Optional["sd.OutputStream"] = None
-        self._recorder = AudioRecorder()
+        self._recorder: AudioRecorder | FfmpegRecorder = AudioRecorder()
         self._lock = threading.Lock()
         self.audio_underruns: int = 0    # callback couldn't fill buffer
         self.audio_overruns: int = 0     # write() dropped (queue full)
@@ -359,6 +381,13 @@ class AudioOutput:
     def start(self) -> None:
         if not _SD_AVAILABLE:
             return
+        if self._stream is not None:
+            try:
+                self._stream.stop()
+                self._stream.close()
+            except Exception:      # noqa: BLE001
+                pass
+            self._stream = None
         try:
             kwargs: dict = dict(
                 samplerate=self.sample_rate,
@@ -387,6 +416,11 @@ class AudioOutput:
                 pass
             self._stream = None
         self._leftover = np.zeros((0, CHANNELS), dtype=np.float32)
+        while not self._audio_queue.empty():
+            try:
+                self._audio_queue.get_nowait()
+            except queue.Empty:
+                break
 
     def pause(self) -> None:
         """Pause audio output. Stops and closes the stream, drains the queue.
@@ -445,23 +479,27 @@ class AudioOutput:
     # ------------------------------------------------------------------
 
     @property
-    def recorder(self) -> AudioRecorder:
+    def recorder(self) -> AudioRecorder | FfmpegRecorder:
         return self._recorder
 
     def start_recording(self, path: str = "", fmt: str = "wav", mode: str = "WFM") -> str:
         """Begin recording audio. Returns the file path."""
         self.stop_recording()
         rec_rate = recording_rate_for_mode(mode)
-        if fmt in ("flac", "ogg", "mp3"):
-            self._recorder = FfmpegRecorder()
-            return self._recorder.start(self.sample_rate, CHANNELS, path, fmt, rec_rate)
-        else:
-            self._recorder = AudioRecorder()
-            return self._recorder.start(self.sample_rate, CHANNELS, path, rec_rate)
+        with self._lock:
+            if fmt in ("flac", "ogg", "mp3"):
+                rec: AudioRecorder | FfmpegRecorder = FfmpegRecorder()
+                out = rec.start(self.sample_rate, CHANNELS, path, fmt, rec_rate)
+            else:
+                rec = AudioRecorder()
+                out = rec.start(self.sample_rate, CHANNELS, path, rec_rate)
+            self._recorder = rec
+            return out
 
     def stop_recording(self) -> None:
-        """Stop recording and close the WAV file."""
-        self._recorder.stop()
+        """Stop recording and close the WAV/ffmpeg recorder safely."""
+        with self._lock:
+            self._recorder.stop()
 
     # ------------------------------------------------------------------
     # sounddevice callback (audio thread)
@@ -564,8 +602,12 @@ class AudioOutput:
 
         outdata[:] = combined
 
-        # Record
-        self._recorder.write_frames(combined)
+        # Record (non-blocking try-lock so callback never stalls on stop_recording)
+        if self._lock.acquire(blocking=False):
+            try:
+                self._recorder.write_frames(combined)
+            finally:
+                self._lock.release()
 
     # ------------------------------------------------------------------
     # Helpers
@@ -573,7 +615,7 @@ class AudioOutput:
 
     @staticmethod
     def list_devices() -> list:
-        """Return output devices from the WASAPI host API only."""
+        """Return output devices (WASAPI-only on Windows, all outputs elsewhere)."""
         if not _SD_AVAILABLE:
             return []
         try:
@@ -582,9 +624,9 @@ class AudioOutput:
                 if "WASAPI" in api.get("name", ""):
                     wasapi_devs = set(api["devices"])
                     break
-            return [
-                d for i, d in enumerate(sd.query_devices())
-                if i in wasapi_devs
-            ]
+            all_devs = list(sd.query_devices())
+            if wasapi_devs:
+                return [d for i, d in enumerate(all_devs) if i in wasapi_devs]
+            return [d for d in all_devs if d.get("max_output_channels", 0) > 0]
         except Exception:          # noqa: BLE001
             return []

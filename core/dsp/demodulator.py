@@ -90,12 +90,26 @@ class Demodulator(ABC):
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _fm_discriminant(iq: np.ndarray) -> np.ndarray:
-    """Instantaneous frequency via conjugate-product polar discriminant."""
-    product = iq[1:] * np.conj(iq[:-1])
-    out = np.empty(len(iq), dtype=np.float64)
-    out[0] = 0.0
-    out[1:] = np.angle(product)
+def _fm_discriminant(
+    iq: np.ndarray,
+    prev_sample: complex | None = None,
+) -> np.ndarray:
+    """Instantaneous frequency via conjugate-product polar discriminant.
+
+    Pass *prev_sample* (the last IQ sample of the previous chunk) to preserve
+    phase continuity across chunk boundaries without a zero-glitch on sample 0.
+    """
+    n = len(iq)
+    if n == 0:
+        return np.empty(0, dtype=np.float64)
+    out = np.empty(n, dtype=np.float64)
+    if prev_sample is not None:
+        out[0] = float(np.angle(iq[0] * np.conj(prev_sample)))
+    else:
+        out[0] = 0.0
+    if n > 1:
+        product = iq[1:] * np.conj(iq[:-1])
+        out[1:] = np.angle(product)
     return out
 
 
@@ -148,6 +162,7 @@ class WFMDemodulator(Demodulator):
 
         # FM discriminator normalization: convert rad/sample → ±1.0 at full deviation
         self._disc_gain = float(rate / (2.0 * np.pi * self._MAX_DEVIATION))
+        self._prev_iq: complex | None = None
 
         # De-emphasis — select tau from kwarg or auto-detect by region
         deemph = kwargs.get("deemphasis", "auto")
@@ -156,7 +171,7 @@ class WFMDemodulator(Demodulator):
         elif deemph == "75":
             tau = 75e-6
         else:
-            tau = detect_deemphasis_tau()
+            tau = detect_deemphasis_tau(region=kwargs.get("region"))
         logger.info("WFM de-emphasis: %.0f µs", tau * 1e6)
         self._deemph_b, self._deemph_a = deemphasis_filter(rate, tau=tau)
 
@@ -225,6 +240,8 @@ class WFMDemodulator(Demodulator):
         self._rds.set_on_station_change(cb)
 
     def process(self, iq: np.ndarray) -> np.ndarray:
+        if len(iq) == 0:
+            return np.zeros(0, dtype=np.float32)
         iq = self._channel_filter(iq)
 
         # Signal-gated limiter: normalize to unit magnitude when a signal
@@ -236,7 +253,8 @@ class WFMDemodulator(Demodulator):
             iq = iq / np.maximum(mag, np.float32(1e-10))
 
         # FM discriminant → normalized MPX baseband (±1.0 at full deviation)
-        mpx = _fm_discriminant(iq) * self._disc_gain
+        mpx = _fm_discriminant(iq, self._prev_iq) * self._disc_gain
+        self._prev_iq = complex(iq[-1])
 
         # Carrier squelch: measure above-audio noise in discriminator output
         self._noise_metric.process(mpx)
@@ -426,6 +444,7 @@ class NFMDemodulator(Demodulator):
         # Discriminator normalization: convert rad/sample → ±1.0 at full deviation
         deviation = float(kwargs.get("deviation", self._MAX_DEVIATION))
         self._disc_gain = float(baseband_rate / (2.0 * np.pi * deviation))
+        self._prev_iq: complex | None = None
         self._lp_sos = make_lowpass_iir(8_000, baseband_rate, order=4)
         self._zi_lp = sp_signal.sosfilt_zi(self._lp_sos) * 0.0
         # CTCSS tone detector (operates on resampled audio)
@@ -458,12 +477,15 @@ class NFMDemodulator(Demodulator):
         return self._ctcss.detected_tone
 
     def process(self, iq: np.ndarray) -> np.ndarray:
+        if len(iq) == 0:
+            return np.zeros(0, dtype=np.float32)
         iq = self._channel_filter(iq)
         # Signal-gated limiter: only limit when real signal is present
         mag = np.abs(iq)
         if float(np.sqrt(np.mean(np.square(mag)))) > 0.03:
             iq = iq / np.maximum(mag, np.float32(1e-10))
-        disc = _fm_discriminant(iq) * self._disc_gain
+        disc = _fm_discriminant(iq, self._prev_iq) * self._disc_gain
+        self._prev_iq = complex(iq[-1])
         # Carrier squelch: measure above-audio noise in discriminator output
         self._noise_metric.process(disc)
         audio, self._zi_lp = sp_signal.sosfilt(
@@ -475,9 +497,10 @@ class NFMDemodulator(Demodulator):
         tone = self._ctcss.detected_tone
         if not self._ctcss_notch_enabled or tone is None:
             self._notch_zi = None
+            self._notch_tone = None
             return resampled
-        # Recompute coefficients when the detected tone changes
-        if tone != self._notch_tone:
+        # Recompute coefficients when the detected tone changes or after reset
+        if tone != self._notch_tone or self._notch_zi is None:
             self._notch_b, self._notch_a = sp_signal.iirnotch(
                 tone, Q=30.0, fs=self.audio_rate)
             self._notch_zi = sp_signal.lfilter_zi(
@@ -521,6 +544,8 @@ class AMDemodulator(Demodulator):
         return self._cnr_metric._smooth_db
 
     def process(self, iq: np.ndarray) -> np.ndarray:
+        if len(iq) == 0:
+            return np.zeros(0, dtype=np.float32)
         iq = self._channel_filter(iq)
         envelope = np.abs(iq).astype(np.float64)
 
@@ -560,9 +585,13 @@ class SSBDemodulator(Demodulator):
         self._upper = upper
 
     def process(self, iq: np.ndarray) -> np.ndarray:
+        if len(iq) == 0:
+            return np.zeros(0, dtype=np.float32)
         iq = self._channel_filter(iq)
         i = iq.real.astype(np.float64)
-        q_h = sp_signal.hilbert(i).imag
+        q = iq.imag.astype(np.float64)
+        # Phasing method: for z = I + jQ, USB = I - H{Q}, LSB = I + H{Q}.
+        q_h = sp_signal.hilbert(q).imag
         audio = (i - q_h) if self._upper else (i + q_h)
         return self._resample(audio)
 
@@ -581,15 +610,19 @@ class CWDemodulator(Demodulator):
         self._phase = 0.0
 
     def process(self, iq: np.ndarray) -> np.ndarray:
+        if len(iq) == 0:
+            return np.zeros(0, dtype=np.float32)
         iq = self._channel_filter(iq)
         real = iq.real.astype(np.float64)
         filtered, self._zi_bp = sp_signal.sosfilt(
             self._bp_sos, real, zi=self._zi_bp)
         envelope = np.abs(sp_signal.hilbert(filtered))
-        t = np.arange(len(envelope)) / self.baseband_rate
-        # Stateful phase to avoid discontinuity between chunks
-        phase_vec = 2.0 * np.pi * 700.0 * t + self._phase
-        self._phase = float(phase_vec[-1]) % (2.0 * np.pi)
+        n = len(envelope)
+        phase_inc = 2.0 * np.pi * 700.0 / self.baseband_rate
+        # Stateful phase — advance by one extra step so the next chunk starts
+        # cleanly after the last sample instead of repeating it.
+        phase_vec = phase_inc * np.arange(n, dtype=np.float64) + self._phase
+        self._phase = float(self._phase + phase_inc * n) % (2.0 * np.pi)
         tone = envelope * np.sin(phase_vec)
         return self._resample(tone)
 

@@ -27,6 +27,15 @@ _SRC_BAND = 0
 _SRC_MAP = 1
 
 
+def _fmt_step(step_hz: int) -> str:
+    """Format a scan step cleanly, preserving fractional kHz (e.g. 12.5 kHz) and Hz."""
+    if step_hz < 1000:
+        return f"{step_hz} Hz"
+    if step_hz % 1000 == 0:
+        return f"{step_hz // 1000} kHz"
+    return f"{step_hz / 1000:g} kHz"
+
+
 class ScannerDialog(wx.Frame):
     """Modeless scanner control and results frame."""
 
@@ -43,7 +52,7 @@ class ScannerDialog(wx.Frame):
             title=_("Scanner"),
             style=wx.DEFAULT_FRAME_STYLE | wx.FRAME_FLOAT_ON_PARENT,
         )
-        self.SetName("Scanner dialog")
+        self.SetName(_("Scanner dialog"))
         self._scanner = scanner
         self._scanner.on_signal_found = self._on_signal_found
         self._scanner.on_scan_complete = self._on_scan_complete
@@ -55,6 +64,7 @@ class ScannerDialog(wx.Frame):
         self._maps = list(channels.maps)
 
         self._build_ui()
+        self.Bind(wx.EVT_CLOSE, self._on_close)
         self.SetSize(540, 580)
         self.Centre()
         speech.output(_("Scanner dialog opened."))
@@ -75,7 +85,7 @@ class ScannerDialog(wx.Frame):
             choices=[_("Band"), _("Channel map")],
             majorDimension=1,
             style=wx.RA_SPECIFY_ROWS,
-            name="Scan source",
+            name=_("Scan source"),
         )
         self._source.Bind(wx.EVT_RADIOBOX, self._on_source_change)
         src_sizer.Add(self._source, 0, wx.EXPAND | wx.ALL, 4)
@@ -86,7 +96,7 @@ class ScannerDialog(wx.Frame):
         # Band picker (label before control for screen readers)
         grid.Add(wx.StaticText(panel, label=_("Band:")), 0, wx.ALIGN_CENTER_VERTICAL)
         self._band_choice = wx.Choice(
-            panel, choices=[s.name for s in self._bands], name="Band to scan"
+            panel, choices=[_(s.name) for s in self._bands], name=_("Band to scan")
         )
         if self._bands:
             self._band_choice.SetSelection(0)
@@ -96,14 +106,14 @@ class ScannerDialog(wx.Frame):
         # Optional min/max frequency override
         grid.Add(wx.StaticText(panel, label=_("Min freq (MHz):")), 0, wx.ALIGN_CENTER_VERTICAL)
         self._min_freq = wx.SpinCtrlDouble(
-            panel, min=0, max=2000, inc=0.1, name="Minimum frequency",
+            panel, min=0, max=2000, inc=0.1, name=_("Minimum frequency"),
         )
         self._min_freq.SetDigits(3)
         grid.Add(self._min_freq, 1, wx.EXPAND)
 
         grid.Add(wx.StaticText(panel, label=_("Max freq (MHz):")), 0, wx.ALIGN_CENTER_VERTICAL)
         self._max_freq = wx.SpinCtrlDouble(
-            panel, min=0, max=2000, inc=0.1, name="Maximum frequency",
+            panel, min=0, max=2000, inc=0.1, name=_("Maximum frequency"),
         )
         self._max_freq.SetDigits(3)
         grid.Add(self._max_freq, 1, wx.EXPAND)
@@ -113,7 +123,7 @@ class ScannerDialog(wx.Frame):
         # Channel-map picker
         grid.Add(wx.StaticText(panel, label=_("Channel map:")), 0, wx.ALIGN_CENTER_VERTICAL)
         self._map_choice = wx.Choice(
-            panel, choices=[m.name for m in self._maps], name="Channel map to scan"
+            panel, choices=[_(m.name) for m in self._maps], name=_("Channel map to scan")
         )
         if self._maps:
             self._map_choice.SetSelection(0)
@@ -122,16 +132,16 @@ class ScannerDialog(wx.Frame):
 
         src_sizer.Add(grid, 0, wx.EXPAND | wx.ALL, 6)
 
-        self._info = wx.StaticText(panel, label="", name="Scan range")
+        self._info = wx.StaticText(panel, label="", name=_("Scan range"))
         src_sizer.Add(self._info, 0, wx.EXPAND | wx.ALL, 4)
         sizer.Add(src_sizer, 0, wx.EXPAND | wx.ALL, 8)
 
         # --- Controls ---
         ctrl_row = wx.BoxSizer(wx.HORIZONTAL)
-        self._start_btn = wx.Button(panel, label=_("Start Scan"), name="Start scan")
-        self._hold_btn = wx.Button(panel, label=_("Hold (H)"), name="Hold on frequency")
-        self._skip_btn = wx.Button(panel, label=_("Skip (K)"), name="Skip frequency")
-        self._stop_btn = wx.Button(panel, label=_("Stop (Esc)"), name="Stop scan")
+        self._start_btn = wx.Button(panel, label=_("Start Scan"), name=_("Start scan"))
+        self._hold_btn = wx.Button(panel, label=_("Hold (H)"), name=_("Hold on frequency"))
+        self._skip_btn = wx.Button(panel, label=_("Skip (K)"), name=_("Skip frequency"))
+        self._stop_btn = wx.Button(panel, label=_("Stop (Esc)"), name=_("Stop scan"))
         for btn in (self._start_btn, self._hold_btn, self._skip_btn, self._stop_btn):
             ctrl_row.Add(btn, 0, wx.RIGHT, 6)
         sizer.Add(ctrl_row, 0, wx.ALL, 8)
@@ -142,28 +152,28 @@ class ScannerDialog(wx.Frame):
         self._results_list = wx.ListCtrl(
             panel,
             style=wx.LC_REPORT | wx.LC_SINGLE_SEL | wx.BORDER_SUNKEN,
-            name="Scan results list",
+            name=_("Scan results list"),
         )
         self._results_list.InsertColumn(0, _("Frequency"), width=150)
         self._results_list.InsertColumn(1, _("Channel"), width=190)
-        self._results_list.InsertColumn(2, _("Strength (dBm)"), width=130)
+        self._results_list.InsertColumn(2, _("Strength (dBFS)"), width=130)
         res_sizer.Add(self._results_list, 1, wx.EXPAND | wx.ALL, 4)
 
-        clear_btn = wx.Button(panel, label=_("Clear Results"), name="Clear scan results")
+        clear_btn = wx.Button(panel, label=_("Clear Results"), name=_("Clear scan results"))
         clear_btn.Bind(wx.EVT_BUTTON, self._on_clear)
         res_sizer.Add(clear_btn, 0, wx.ALL, 4)
         sizer.Add(res_sizer, 1, wx.EXPAND | wx.ALL, 8)
 
         # Status
-        self._status = wx.StaticText(panel, label=_("Idle"), name="Scanner status")
+        self._status = wx.StaticText(panel, label=_("Idle"), name=_("Scanner status"))
         sizer.Add(self._status, 0, wx.ALL, 8)
 
         panel.SetSizer(sizer)
 
         # Bindings
         self._start_btn.Bind(wx.EVT_BUTTON, self._on_start)
-        self._hold_btn.Bind(wx.EVT_BUTTON, lambda e: self._scanner.hold())
-        self._skip_btn.Bind(wx.EVT_BUTTON, lambda e: self._scanner.skip())
+        self._hold_btn.Bind(wx.EVT_BUTTON, self._on_hold)
+        self._skip_btn.Bind(wx.EVT_BUTTON, self._on_skip)
         self._stop_btn.Bind(wx.EVT_BUTTON, self._on_stop)
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
 
@@ -173,6 +183,14 @@ class ScannerDialog(wx.Frame):
         self._update_info()
 
     # ------------------------------------------------------------------
+
+    def _on_close(self, event: wx.CloseEvent) -> None:
+        self._scanner.stop()
+        if self._scanner.on_signal_found == self._on_signal_found:
+            self._scanner.on_signal_found = None
+        if self._scanner.on_scan_complete == self._on_scan_complete:
+            self._scanner.on_scan_complete = None
+        event.Skip()
 
     def _on_source_change(self, _event: wx.CommandEvent) -> None:
         self._sync_enabled()
@@ -212,7 +230,7 @@ class ScannerDialog(wx.Frame):
 
     def _scan_range(self):
         """Return (start_hz, end_hz) from the freq controls."""
-        return int(self._min_freq.GetValue() * 1e6), int(self._max_freq.GetValue() * 1e6)
+        return round(self._min_freq.GetValue() * 1e6), round(self._max_freq.GetValue() * 1e6)
 
     def _update_info(self) -> None:
         if self._source.GetSelection() == _SRC_BAND:
@@ -223,10 +241,10 @@ class ScannerDialog(wx.Frame):
             step = band.step if band.step > 0 else _DEFAULT_STEP_HZ
             start_hz, end_hz = self._scan_range()
             self._info.SetLabel(
-                _("{start} to {stop}, step {step} kHz, {mode}").format(
+                _("{start} to {stop}, step {step}, {mode}").format(
                     start=fmt_freq(start_hz),
                     stop=fmt_freq(end_hz),
-                    step=step // 1000,
+                    step=_fmt_step(step),
                     mode=band.mode,
                 )
             )
@@ -258,11 +276,12 @@ class ScannerDialog(wx.Frame):
                 speech.output(_("Min frequency must be less than max."))
                 return
             self._set_mode(band.mode)
-            self._status.SetLabel(_("Scanning band {name}…").format(name=band.name))
+            band_name = _(band.name)
+            self._status.SetLabel(_("Scanning band {name}…").format(name=band_name))
             self._scanner.start(start_hz, end_hz, step)
             speech.output(
                 _("Scanning band {name}, {start} to {stop}.").format(
-                    name=band.name,
+                    name=band_name,
                     start=fmt_freq(start_hz),
                     stop=fmt_freq(end_hz),
                 )
@@ -282,13 +301,27 @@ class ScannerDialog(wx.Frame):
                 _("CH{n} {label}").format(n=c.number, label=c.label).strip()
                 for c in chans
             ]
-            self._status.SetLabel(_("Scanning map {name}…").format(name=cmap.name))
+            map_name = _(cmap.name)
+            self._status.SetLabel(_("Scanning map {name}…").format(name=map_name))
             self._scanner.start_list(freqs, labels)
             speech.output(
                 _("Scanning channel map {name}, {count} channels.").format(
-                    name=cmap.name, count=len(chans)
+                    name=map_name, count=len(chans)
                 )
             )
+
+    def _on_hold(self, _event) -> None:
+        self._scanner.hold()
+        if self._scanner.holding:
+            self._status.SetLabel(_("Holding."))
+            speech.output(_("Hold on frequency."))
+        else:
+            self._status.SetLabel(_("Resuming scan…"))
+            speech.output(_("Scan resumed."))
+
+    def _on_skip(self, _event) -> None:
+        self._scanner.skip()
+        speech.output(_("Skipped."))
 
     def _on_stop(self, _event: wx.CommandEvent) -> None:
         self._scanner.stop()
@@ -300,6 +333,8 @@ class ScannerDialog(wx.Frame):
 
     def _on_signal_found(self, result: ScanResult) -> None:
         """Called (via wx.CallAfter) when scanner finds a signal."""
+        if not self or self.IsBeingDeleted():
+            return
         idx = self._results_list.InsertItem(
             self._results_list.GetItemCount(), fmt_freq(result.freq_hz)
         )
@@ -307,19 +342,21 @@ class ScannerDialog(wx.Frame):
         self._results_list.SetItem(idx, 2, f"{result.strength_db:.1f}")
         if result.label:
             speech.output(
-                _("Signal on {label}, {freq}, {db:.0f} dBm.").format(
+                _("Signal on {label}, {freq}, {db:.0f} dBFS.").format(
                     label=result.label, freq=fmt_freq(result.freq_hz),
                     db=result.strength_db,
                 )
             )
         else:
             speech.output(
-                _("Signal found at {freq}, {db:.0f} dBm.").format(
+                _("Signal found at {freq}, {db:.0f} dBFS.").format(
                     freq=fmt_freq(result.freq_hz), db=result.strength_db
                 )
             )
 
     def _on_scan_complete(self, results: list) -> None:
+        if not self or self.IsBeingDeleted():
+            return
         count = len(results)
         self._status.SetLabel(
             ngettext(
@@ -339,10 +376,13 @@ class ScannerDialog(wx.Frame):
     def _on_key(self, event: wx.KeyEvent) -> None:
         code = event.GetKeyCode()
         if code == wx.WXK_ESCAPE:
-            self._on_stop(event)
+            if self._scanner.is_running:
+                self._on_stop(event)
+            else:
+                self.Close()
         elif code == ord("H"):
-            self._scanner.hold()
+            self._on_hold(event)
         elif code == ord("K"):
-            self._scanner.skip()
+            self._on_skip(event)
         else:
             event.Skip()

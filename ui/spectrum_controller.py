@@ -124,5 +124,5 @@ class SpectrumController:
         if not peaks:
             speech.output(_("No peaks detected."))
             return
-        parts = [f"{fmt_freq(int(f))} {db:.0f} dBm" for f, db in peaks]
+        parts = [f"{fmt_freq(int(f))} {db:.0f} dBFS" for f, db in peaks]
         speech.output(_("Peaks: ") + ", ".join(parts))

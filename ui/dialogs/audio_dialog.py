@@ -27,7 +27,7 @@ class AudioDialog(wx.Dialog):
             title=_("Audio Settings"),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
-        self.SetName("Audio Settings")
+        self.SetName(_("Audio Settings"))
         self._settings = settings
         self._audio = audio
         self._build_ui()
@@ -50,7 +50,7 @@ class AudioDialog(wx.Dialog):
             if d.get("max_output_channels", 0) > 0:
                 device_names.append(d.get("name", str(d)))
         grid.Add(wx.StaticText(panel, label=_("Output Device:")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self._device_choice = wx.Choice(panel, choices=device_names, name="Audio output device")
+        self._device_choice = wx.Choice(panel, choices=device_names, name=_("Audio output device"))
         current = self._settings.audio_device or ""
         if current and current in device_names:
             self._device_choice.SetStringSelection(current)
@@ -62,7 +62,7 @@ class AudioDialog(wx.Dialog):
         _buf_sizes = [512, 1024, 2048, 4096, 8192, 16384]
         _buf_labels = [str(s) for s in _buf_sizes]
         grid.Add(wx.StaticText(panel, label=_("Audio Buffer (samples):")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self._buf_choice = wx.Choice(panel, choices=_buf_labels, name="Audio buffer size")
+        self._buf_choice = wx.Choice(panel, choices=_buf_labels, name=_("Audio buffer size"))
         self._buf_sizes = _buf_sizes
         cur_buf = self._settings.audio_buffer_size
         self._buf_choice.SetSelection(_buf_sizes.index(cur_buf) if cur_buf in _buf_sizes else 3)
@@ -72,7 +72,7 @@ class AudioDialog(wx.Dialog):
         grid.Add(wx.StaticText(panel, label=_("Squelch Hang (ms):")), 0, wx.ALIGN_CENTER_VERTICAL)
         self._hang_spin = wx.SpinCtrl(
             panel, min=0, max=3000, value=str(int(self._settings.squelch_hang_ms)),
-            name="Squelch hang time milliseconds",
+            name=_("Squelch hang time milliseconds"),
         )
         grid.Add(self._hang_spin, 1, wx.EXPAND)
 
@@ -80,7 +80,7 @@ class AudioDialog(wx.Dialog):
         grid.Add(wx.StaticText(panel, label=_("Squelch Hysteresis (dB):")), 0, wx.ALIGN_CENTER_VERTICAL)
         self._hyst_spin = wx.SpinCtrl(
             panel, min=0, max=20, value=str(int(self._settings.squelch_hysteresis_db)),
-            name="Squelch hysteresis dB",
+            name=_("Squelch hysteresis dB"),
         )
         grid.Add(self._hyst_spin, 1, wx.EXPAND)
 
@@ -106,8 +106,10 @@ class AudioDialog(wx.Dialog):
     # ------------------------------------------------------------------
 
     def _on_ok(self, _event: wx.CommandEvent) -> None:
-        sel = self._device_choice.GetStringSelection()
-        self._settings.audio_device = None if sel == _("Default") else sel
+        sel_idx = self._device_choice.GetSelection()
+        self._settings.audio_device = (
+            None if sel_idx <= 0 else self._device_choice.GetString(sel_idx)
+        )
         idx = self._buf_choice.GetSelection()
         if 0 <= idx < len(self._buf_sizes):
             self._settings.audio_buffer_size = self._buf_sizes[idx]
