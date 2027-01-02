@@ -95,10 +95,13 @@ class MainWindow(wx.Frame):
             dispatcher=wx.CallAfter,
             get_squelch_open_cb=lambda: self._audio._sq_open,
         )
+        from config.regions import resolve_region
+        if not self._settings.applied_region:
+            self._settings.applied_region = resolve_region(self._settings.region)
         self._scenes = SceneStore()
-        self._scenes.load(region=self._settings.region)
+        self._scenes.load(region=self._settings.applied_region)
         self._channels = ChannelMapStore()
-        self._channels.load(region=self._settings.region)
+        self._channels.load(region=self._settings.applied_region)
 
         # Operating mode (VFO/MR), restored from persisted settings.
         restored_scene = (
@@ -522,6 +525,7 @@ class MainWindow(wx.Frame):
         )
         self._freq_ctrl.SetValue(fmt_freq(listen_hz))
         self._memory_panel._refresh_list()
+        self._refresh_bands_dialog()
         self._update_context_anchor()
         self._schedule_save()
         if announce:
@@ -531,6 +535,12 @@ class MainWindow(wx.Frame):
                     freq=fmt_freq(listen_hz),
                 )
             )
+
+    def _refresh_bands_dialog(self) -> None:
+        """Refresh the open modeless Bands window, if any."""
+        bands_dlg = self._dialogs.get("bands")
+        if bands_dlg and not bands_dlg.IsBeingDeleted() and hasattr(bands_dlg, "refresh"):
+            bands_dlg.refresh()
 
     # ==================================================================
     # Mode / bandwidth control
@@ -1332,17 +1342,20 @@ class MainWindow(wx.Frame):
         dlg.Destroy()
 
     def _open_general_dialog(self) -> None:
+        from config.regions import resolve_region
         from ui.dialogs.general_dialog import GeneralDialog
-        prev_region = self._settings.region
         dlg = GeneralDialog(self, self._settings)
         if dlg.ShowModal() == wx.ID_OK:
             if dlg.apply_regional_plan:
+                prev_plan = self._settings.applied_region or None
+                new_plan = resolve_region(self._settings.region)
                 self._scenes.apply_region(
-                    self._settings.region, previous_region=prev_region
+                    new_plan, previous_region=prev_plan
                 )
                 self._scenes.save()
-                self._channels.apply_region(self._settings.region)
+                self._channels.apply_region(new_plan)
                 self._channels.save()
+                self._settings.applied_region = new_plan
                 # Keep active scene valid if it was replaced
                 cur_scene = self._scenes.by_name(self._opstate.scene.name)
                 if cur_scene is None:
@@ -1361,6 +1374,7 @@ class MainWindow(wx.Frame):
                 self._refresh_band_button()
                 self._memory_panel._refresh_maps()
                 self._memory_panel._refresh_list()
+                self._refresh_bands_dialog()
                 self._update_context_anchor()
                 self._persist_op_state()
             if dlg.freq_unit_changed:

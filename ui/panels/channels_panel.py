@@ -456,8 +456,10 @@ class ChannelsPanel(wx.Panel):
             try:
                 with open(fd.GetPath(), "r", encoding="utf-8") as fh:
                     data = json.load(fh)
+                if not isinstance(data, dict):
+                    raise ValueError("Invalid channel map format")
                 raw_channels = data.get("channels", [])
-                if not isinstance(data, dict) or not isinstance(raw_channels, list):
+                if not isinstance(raw_channels, list):
                     raise ValueError("Invalid channel map format")
                 if not all(isinstance(c, dict) for c in raw_channels):
                     raise ValueError("Each channel entry must be a JSON object")

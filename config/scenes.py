@@ -164,15 +164,15 @@ class SceneStore:
         """Replace built-in bands with the plan for *region*, preserving custom bands."""
         from config.regions import all_builtin_band_names, bands_for_region
         if previous_region is not None:
-            builtin = (
-                set(bands_for_region(previous_region).keys())
-                | set(bands_for_region(region).keys())
-                | {FREE_SCENE_NAME}
-            )
+            builtin = set(bands_for_region(previous_region).keys()) | {FREE_SCENE_NAME}
         else:
             builtin = all_builtin_band_names() | {FREE_SCENE_NAME}
         custom = [s for s in self.scenes if s.name not in builtin]
-        self.scenes = default_scenes(region=region) + custom
+        custom_names = {s.name for s in custom}
+        new_defaults = [
+            d for d in default_scenes(region=region) if d.name not in custom_names
+        ]
+        self.scenes = new_defaults + custom
 
     def save(self, path: str = SCENES_FILE) -> None:
         """Persist scenes to JSON file atomically."""

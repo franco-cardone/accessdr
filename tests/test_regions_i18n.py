@@ -122,6 +122,11 @@ class TestRegionDetection:
         store.apply_region("itu2_latam", previous_region="itu1_eu")
         assert store.by_name("MURS") is not None
         assert store.by_name("LW Radio") is None  # itu1_eu built-in removed
+        # Switching into itu2_na (which also ships a built-in MURS) must preserve user's custom MURS
+        store.apply_region("itu2_na", previous_region="itu2_latam")
+        murs_matches = [s for s in store.scenes if s.name == "MURS"]
+        assert len(murs_matches) == 1
+        assert murs_matches[0].group == "Personal"
 
     def test_uhf_cb_au_interleaved_channel_plan(self) -> None:
         maps = {m.name: m for m in default_maps("itu3_apac")}

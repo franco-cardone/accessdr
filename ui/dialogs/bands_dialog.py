@@ -52,6 +52,10 @@ class BandsDialog(wx.Frame):
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         speech.output(_("Bands dialog opened."))
 
+    def refresh(self) -> None:
+        """Reload the band tree from the underlying SceneStore."""
+        self._panel._refresh_tree()
+
     def _on_key(self, event: wx.KeyEvent) -> None:
         if event.GetKeyCode() == wx.WXK_ESCAPE:
             self.Close()

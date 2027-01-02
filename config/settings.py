@@ -60,6 +60,7 @@ class Settings:
     # i18n & radio region — empty language / "auto" region mean system default
     language: str = ""
     region: str = "auto"
+    applied_region: str = ""        # region whose built-in band plan is currently loaded
 
     # Automatic updates
     auto_check_updates: bool = True         # check GitHub releases on startup
