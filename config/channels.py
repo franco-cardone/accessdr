@@ -232,17 +232,23 @@ def _noaa_wx_map() -> ChannelMap:
 
 
 def _uhf_cb_au_map() -> ChannelMap:
-    # Australia / New Zealand 80-channel narrowband UHF CB (476.425–477.4125 MHz)
-    return ChannelMap(
-        N_("UHF CB (AU/NZ)"),
-        [
-            Channel(
-                n, f"UHF {n}", 476_425_000 + (n - 1) * 12_500,
-                "NFM", 12_500, nfm_deviation=2_500,
-            )
-            for n in range(1, 81)
-        ],
-    )
+    # Australia / New Zealand 80-channel narrowband UHF CB (AS/NZS 4365):
+    # Channels 1–40 sit on the legacy 25 kHz grid (476.425–477.400 MHz);
+    # Channels 41–80 are interleaved +12.5 kHz above 1–40 (476.4375–477.4125 MHz).
+    channels = [
+        Channel(
+            n, f"UHF {n}", 476_425_000 + (n - 1) * 25_000,
+            "NFM", 12_500, nfm_deviation=2_500,
+        )
+        for n in range(1, 41)
+    ] + [
+        Channel(
+            n, f"UHF {n}", 476_437_500 + (n - 41) * 25_000,
+            "NFM", 12_500, nfm_deviation=2_500,
+        )
+        for n in range(41, 81)
+    ]
+    return ChannelMap(N_("UHF CB (AU/NZ)"), channels)
 
 
 def _marine_vhf_map() -> ChannelMap:

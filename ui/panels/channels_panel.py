@@ -453,11 +453,14 @@ class ChannelsPanel(wx.Panel):
             try:
                 with open(fd.GetPath(), "r", encoding="utf-8") as fh:
                     data = json.load(fh)
-                if not isinstance(data, dict) or not isinstance(data.get("channels", []), list):
+                raw_channels = data.get("channels", [])
+                if not isinstance(data, dict) or not isinstance(raw_channels, list):
                     raise ValueError("Invalid channel map format")
+                if not all(isinstance(c, dict) for c in raw_channels):
+                    raise ValueError("Each channel entry must be a JSON object")
                 cmap = ChannelMap(
                     name=data.get("name", _("Imported")),
-                    channels=[Channel.from_dict(c) for c in data.get("channels", [])],
+                    channels=[Channel.from_dict(c) for c in raw_channels],
                 )
             except (OSError, json.JSONDecodeError, TypeError, KeyError, ValueError) as exc:
                 speech.output(_("Import failed: {err}").format(err=exc))

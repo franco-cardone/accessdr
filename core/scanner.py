@@ -215,8 +215,7 @@ class Scanner:
                         continue
                     time.sleep(0.02)
                     remaining_steps -= 1
-                self._skip = False
-
+            self._skip = False
             i += 1
 
         self._running = False

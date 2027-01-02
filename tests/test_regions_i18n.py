@@ -110,6 +110,41 @@ class TestRegionDetection:
         assert "FRS / GMRS" in map_names
         assert "NOAA Weather" in map_names
 
+    def test_apply_region_preserves_custom_band_matching_other_region(self, tmp_path) -> None:
+        scenes_file = str(tmp_path / "scenes.json")
+        store = SceneStore()
+        store.load(scenes_file, region="itu1_eu")
+        # User creates a custom band whose name happens to exist in itu2_na
+        custom = Scene("MURS", 151_820_000, 154_600_000, "NFM", 12_500, 12_500, group="Personal")
+        store.add(custom)
+        store.apply_region("itu1_eu", previous_region="itu1_eu")
+        assert store.by_name("MURS") is not None
+        store.apply_region("itu2_latam", previous_region="itu1_eu")
+        assert store.by_name("MURS") is not None
+        assert store.by_name("LW Radio") is None  # itu1_eu built-in removed
+
+    def test_uhf_cb_au_interleaved_channel_plan(self) -> None:
+        maps = {m.name: m for m in default_maps("itu3_apac")}
+        uhf = maps["UHF CB (AU/NZ)"]
+        by_num = {c.number: c.frequency for c in uhf.channels}
+        assert len(by_num) == 80
+        # Channels 1–40: 25 kHz spacing starting at 476.425 MHz
+        assert by_num[1] == 476_425_000
+        assert by_num[2] == 476_450_000
+        assert by_num[40] == 477_400_000
+        # Channels 41–80: interleaved +12.5 kHz above channels 1–40
+        assert by_num[41] == 476_437_500
+        assert by_num[42] == 476_462_500
+        assert by_num[80] == 477_412_500
+
+    def test_language_env_does_not_override_region_detection(self, monkeypatch) -> None:
+        monkeypatch.setenv("LANGUAGE", "es:fr:en")
+        monkeypatch.setenv("LANG", "en_US.UTF-8")
+        monkeypatch.delenv("LC_ALL", raising=False)
+        assert detect_region() == "itu2_na"
+        # UI translation candidates still preserve the ordered LANGUAGE list
+        assert resolve_language_candidates() == ["es", "fr"]
+
     def test_from_dict_ignores_unknown_fields(self) -> None:
         s = Scene.from_dict({"name": "Test", "freq_start": 1, "freq_end": 2, "future_field": 123})
         assert s.name == "Test"

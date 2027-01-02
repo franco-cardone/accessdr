@@ -51,7 +51,8 @@ class ScenesPanel(wx.Panel):
         self._get_current_cb = get_current
         self._on_changed_cb = on_changed
         self._pending_overrides: dict = {}   # mode overrides for the form
-        self._group_display_to_key: dict[str, str] = {}
+        self._group_keys: list[str] = []
+        self._selected_group_key: str = ""
         self._build_ui()
         self._refresh_tree()
         self._refresh_bw_choices("WFM")
@@ -185,7 +186,7 @@ class ScenesPanel(wx.Panel):
         for s in self._store.get_all():
             if s.group and s.group not in groups:
                 groups.append(s.group)
-        self._group_display_to_key = {_(g): g for g in groups}
+        self._group_keys = groups
         self._group_ctrl.Set([_(g) for g in groups])
 
     def _selected_scene(self) -> Optional[Scene]:
@@ -243,7 +244,11 @@ class ScenesPanel(wx.Panel):
         if s is None:
             return
         self._name_ctrl.SetValue(s.name)
-        self._group_ctrl.SetValue(_(s.group) if s.group else "")
+        self._selected_group_key = s.group or ""
+        if s.group in self._group_keys:
+            self._group_ctrl.SetSelection(self._group_keys.index(s.group))
+        else:
+            self._group_ctrl.SetValue(_(s.group) if s.group else "")
         self._start_ctrl.SetValue("" if s.freq_start == 0 else fmt_freq(s.freq_start))
         self._end_ctrl.SetValue("" if s.freq_end == 0 else fmt_freq(s.freq_end))
         self._mode_ctrl.SetStringSelection(s.mode)
@@ -255,6 +260,20 @@ class ScenesPanel(wx.Panel):
         self._squelch_ctrl.SetValue("" if s.squelch_sensitivity is None else str(s.squelch_sensitivity))
         self._pending_overrides = {k: getattr(s, k) for k in self._OVERRIDE_KEYS}
         self._update_ms_btn()
+
+    def _resolve_group_key(self) -> str:
+        raw_group = self._group_ctrl.GetValue().strip()
+        if not raw_group:
+            return ""
+        sel = self._group_ctrl.GetSelection()
+        if 0 <= sel < len(self._group_keys) and self._group_ctrl.GetString(sel) == raw_group:
+            return self._group_keys[sel]
+        if self._selected_group_key and _(self._selected_group_key) == raw_group:
+            return self._selected_group_key
+        for key in self._group_keys:
+            if _(key) == raw_group:
+                return key
+        return raw_group
 
     def _read_form(self) -> Optional[Scene]:
         name = self._name_ctrl.GetValue().strip()
@@ -280,8 +299,7 @@ class ScenesPanel(wx.Panel):
         if squelch_sensitivity is not None and not (0 <= squelch_sensitivity <= 10):
             speech.output(_("Squelch sensitivity must be between 0 and 10."))
             return None
-        raw_group = self._group_ctrl.GetValue().strip()
-        group = self._group_display_to_key.get(raw_group, raw_group)
+        group = self._resolve_group_key()
         try:
             scene = Scene(
                 name=name,
@@ -403,7 +421,7 @@ class ScenesPanel(wx.Panel):
             try:
                 with open(fd.GetPath(), "r", encoding="utf-8") as fh:
                     data = json.load(fh)
-                if not isinstance(data, list):
+                if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
                     raise ValueError("Invalid band plan format")
                 imported = [Scene.from_dict(item) for item in data]
             except (OSError, json.JSONDecodeError, TypeError, KeyError, ValueError) as exc:

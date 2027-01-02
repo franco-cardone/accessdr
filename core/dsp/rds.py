@@ -47,6 +47,11 @@ _OFFSET_D  = 0x1B4
 
 _OFFSETS = [_OFFSET_A, _OFFSET_B, _OFFSET_C, _OFFSET_D]
 
+import builtins
+
+if not hasattr(builtins, "N_"):
+    builtins.__dict__["N_"] = lambda s: s
+
 # PTY codes (North America RBDS — broadly compatible with European RDS)
 _PTY_NAMES = [
     "", N_("News"), N_("Information"), N_("Sports"), N_("Talk"), N_("Rock"),

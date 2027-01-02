@@ -136,6 +136,7 @@ class MainWindow(wx.Frame):
             is_active_cb=lambda: self._notebook.GetSelection() == 0,
             get_spectrum_cb=lambda: self._last_spectrum,
         )
+        self._spectrum_ctrl.on_zoom_changed = self._cursor.refresh_demod_marker
         self._spectrum_panel.set_cursor_click_callback(self._cursor.on_spectrum_click)
         self._action_table = self._build_dispatch_table()
         # Align the initial tab with the restored operating mode (without
@@ -1278,10 +1279,13 @@ class MainWindow(wx.Frame):
 
     def _open_general_dialog(self) -> None:
         from ui.dialogs.general_dialog import GeneralDialog
+        prev_region = self._settings.region
         dlg = GeneralDialog(self, self._settings)
         if dlg.ShowModal() == wx.ID_OK:
             if dlg.apply_regional_plan:
-                self._scenes.apply_region(self._settings.region)
+                self._scenes.apply_region(
+                    self._settings.region, previous_region=prev_region
+                )
                 self._scenes.save()
                 self._channels.apply_region(self._settings.region)
                 self._channels.save()
@@ -1290,10 +1294,21 @@ class MainWindow(wx.Frame):
                 if cur_scene is None:
                     cur_scene = self._scenes.free_scene()
                 self._opstate.set_scene(cur_scene)
+                if self._opstate.mode is OpMode.VFO:
+                    self._set_mode(cur_scene.mode)
+                    self._set_bandwidth(cur_scene.bandwidth)
+                    self._apply_mode_overrides(cur_scene)
+                    self._apply_sensitivity_override(cur_scene.squelch_sensitivity)
+                    clamped, at_edge = self._opstate.clamp(self._settings.frequency)
+                    if at_edge and clamped != self._settings.frequency:
+                        self._cursor.reset_offset()
+                        self._tune(clamped, announce=False)
+                self._on_channels_changed()
                 self._refresh_band_button()
                 self._memory_panel._refresh_maps()
                 self._memory_panel._refresh_list()
                 self._update_context_anchor()
+                self._persist_op_state()
             if dlg.region_changed and self._settings.wfm_deemphasis == "auto":
                 self._radio.rebuild_wfm()
             if dlg.language_changed:
@@ -1470,13 +1485,7 @@ class MainWindow(wx.Frame):
         """Keep the operating state's channel map in sync after edits."""
         active = self._channels.active_map()
         if active is self._opstate.channel_map:
-            # Clamp index without resetting to 0 on every channel edit
-            if active is not None and active.channels:
-                self._opstate.channel_index = min(
-                    self._opstate.channel_index, len(active.channels) - 1
-                )
-            else:
-                self._opstate.channel_index = 0
+            self._opstate.sync_channel_index()
         else:
             self._opstate.set_channel_map(active)
 
@@ -1485,11 +1494,7 @@ class MainWindow(wx.Frame):
         cmap = self._channels.active_map()
         self._opstate.set_channel_map(cmap)
         self._opstate.mode = OpMode.MR
-        if cmap is not None:
-            for i, c in enumerate(cmap.sorted_channels()):
-                if c.number == ch.number:
-                    self._opstate.channel_index = i
-                    break
+        self._opstate.select_channel(ch)
         self._load_channel(ch)
 
     def _open_audio_dialog(self) -> None:

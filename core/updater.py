@@ -137,11 +137,13 @@ def download_asset(
     name = os.path.basename(url.split("?", 1)[0]) or "AccessDR-setup.exe"
     path = os.path.join(dest_dir, name)
     req = urllib.request.Request(url, headers=_HEADERS)
+    opened = False
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             total = int(resp.headers.get("Content-Length") or 0)
             done = 0
             with open(path, "wb") as fh:
+                opened = True
                 while True:
                     if cancel_cb is not None and cancel_cb():
                         fh.close()
@@ -158,10 +160,11 @@ def download_asset(
                     if progress_cb is not None:
                         progress_cb(done, total)
     except Exception:
-        try:
-            if os.path.exists(path):
-                os.remove(path)
-        except OSError:
-            pass
+        if opened:
+            try:
+                if os.path.exists(path):
+                    os.remove(path)
+            except OSError:
+                pass
         raise
     return path

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import wx
 
-from config.locale_utils import detect_system_locale
+from config.locale_utils import detect_system_locales
 from config.paths import bundle_dir
 from config.settings import Settings
 
@@ -34,28 +34,38 @@ AVAILABLE_LANGUAGES: list[tuple[str, str]] = [
 ]
 
 
+def _expand_locale(raw: str) -> list[str]:
+    norm = raw.replace("-", "_").split(".")[0].split("@")[0]
+    base = norm.split("_")[0].lower()
+    if not norm or base == "en":
+        return []
+    out: list[str] = [norm]
+    if base and base not in out:
+        out.append(base)
+    if base == "pt" and "pt_PT" not in out:
+        out.append("pt_PT")
+    return out
+
+
 def resolve_language_candidates(lang: str | None = None) -> list[str]:
     """Return an ordered list of gettext locale codes to try.
 
     For example ``"es_AR"`` → ``["es_AR", "es"]`` and ``"pt_BR"`` →
-    ``["pt_BR", "pt_PT", "pt"]``.  Returns ``[]`` for English or unknown.
+    ``["pt_BR", "pt", "pt_PT"]``.  When *lang* is empty, preserves the full
+    system preference list (e.g. ``LANGUAGE=de:es:en``).  Stops at English so
+    a lower-priority non-English language does not override an explicit ``en``
+    preference.
     """
-    raw = (lang or "").strip() or detect_system_locale()
-    if not raw:
-        return []
-    norm = raw.replace("-", "_").split(".")[0]
-    base = norm.split("_")[0].lower()
-    if base == "en":
-        return []
-
+    explicit = (lang or "").strip()
+    sources = [explicit] if explicit else detect_system_locales()
     candidates: list[str] = []
-    if norm:
-        candidates.append(norm)
-    if base and base not in candidates:
-        candidates.append(base)
-    # Map Portuguese variants (e.g. pt_BR, pt) to shipped pt_PT catalogue
-    if base == "pt" and "pt_PT" not in candidates:
-        candidates.append("pt_PT")
+    for raw in sources:
+        norm = raw.replace("-", "_").split(".")[0].split("@")[0]
+        if norm.split("_")[0].lower() == "en":
+            break
+        for code in _expand_locale(raw):
+            if code not in candidates:
+                candidates.append(code)
     return candidates
 
 

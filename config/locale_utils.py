@@ -17,30 +17,68 @@ def _normalize_locale(raw: str | None) -> str:
     return loc
 
 
-def detect_system_locale() -> str:
-    """Detect the OS user interface locale without deprecated APIs.
+def detect_system_locales() -> list[str]:
+    """Return ordered OS UI language preferences (preserving ``LANGUAGE`` lists)."""
+    result: list[str] = []
 
-    Checks (in order):
-    1. Explicit POSIX/gettext environment overrides (``LANGUAGE``, ``LC_ALL``,
-       ``LC_MESSAGES``, ``LANG``).
-    2. Windows UI language via ``GetUserDefaultUILanguage`` (crucial on Windows
-       where POSIX ``LANG`` env vars are normally unset).
-    3. ``locale.getlocale()``.
-    """
-    for env_var in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+    def _add(raw: str | None) -> None:
+        norm = _normalize_locale(raw)
+        if norm and norm not in result:
+            result.append(norm)
+
+    lang_list = os.environ.get("LANGUAGE", "")
+    if lang_list:
+        for entry in lang_list.split(":"):
+            _add(entry)
+
+    for env_var in ("LC_ALL", "LC_MESSAGES", "LANG"):
         val = os.environ.get(env_var, "")
         if val:
-            first = val.split(":")[0]
-            norm = _normalize_locale(first)
+            _add(val.split(":")[0])
+
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()  # type: ignore[attr-defined]
+            _add(locale.windows_locale.get(lang_id, ""))
+        except Exception:  # noqa: BLE001
+            pass
+
+    try:
+        loc_tuple = locale.getlocale()
+        if loc_tuple and loc_tuple[0]:
+            _add(loc_tuple[0])
+    except Exception:  # noqa: BLE001
+        pass
+
+    return result
+
+
+def detect_system_locale() -> str:
+    """Detect the primary OS user interface locale without deprecated APIs."""
+    locales = detect_system_locales()
+    return locales[0] if locales else ""
+
+
+def _detect_region_locale() -> str:
+    """Detect a territory-bearing system locale for radio-region selection.
+
+    Unlike UI language detection, ignores ``LANGUAGE`` (which is a UI
+    translation preference list, often bare language codes like ``es:en``)
+    and inspects ``LC_ALL`` / ``LANG``, Windows user locale, and ``locale.getlocale()``.
+    """
+    for env_var in ("LC_ALL", "LANG"):
+        val = os.environ.get(env_var, "")
+        if val:
+            norm = _normalize_locale(val.split(":")[0])
             if norm:
                 return norm
 
     if sys.platform == "win32":
         try:
             import ctypes
-            lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()  # type: ignore[attr-defined]
-            win_loc = locale.windows_locale.get(lang_id, "")
-            norm = _normalize_locale(win_loc)
+            lang_id = ctypes.windll.kernel32.GetUserDefaultLCID()  # type: ignore[attr-defined]
+            norm = _normalize_locale(locale.windows_locale.get(lang_id & 0xFFFF, ""))
             if norm:
                 return norm
         except Exception:  # noqa: BLE001
@@ -80,7 +118,7 @@ def detect_region(locale_str: str | None = None) -> str:
     ``"itu1_eu"``, ``"itu2_na"``, ``"itu2_latam"``,
     ``"itu3_apac"``, ``"itu3_jp"``, ``"itu3_kr"``.
     """
-    loc = _normalize_locale(locale_str if locale_str is not None else detect_system_locale()).lower()
+    loc = _normalize_locale(locale_str if locale_str is not None else _detect_region_locale()).lower()
     if not loc:
         return "itu1_eu"
 

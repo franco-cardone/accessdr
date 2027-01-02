@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import wave
 from datetime import datetime
 from pathlib import Path
@@ -273,17 +274,19 @@ class FfmpegRecorder:
         """Stop recording and wait for ffmpeg to finish."""
         self._recording = False
         if self._thread is not None:
-            # Drain queued chunks if full so putting the sentinel can never deadlock
-            # when ffmpeg has already exited on a broken pipe.
+            # Give the writer time to flush already-accepted chunks before dropping
+            # them to enqueue the shutdown sentinel (prevents deadlock if ffmpeg died).
+            deadline = time.monotonic() + 2.0
             while self._thread.is_alive():
                 try:
                     self._queue.put(None, timeout=0.1)
                     break
                 except queue.Full:
-                    try:
-                        self._queue.get_nowait()
-                    except queue.Empty:
-                        pass
+                    if time.monotonic() >= deadline:
+                        try:
+                            self._queue.get_nowait()
+                        except queue.Empty:
+                            pass
             self._thread.join(timeout=5)
             self._thread = None
         if self._proc is not None:

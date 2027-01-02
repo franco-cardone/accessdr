@@ -148,3 +148,18 @@ def test_effective_step_prefers_scene():
     assert bounded.effective_step(1_000) == 100_000
     free = OperatingState(_free_scene())
     assert free.effective_step(1_000) == 1_000
+
+
+def test_sync_channel_index_preserves_identity_on_delete():
+    m = _map()
+    st = OperatingState(_free_scene(), m, mode=OpMode.MR)
+    target = m.channels[2]  # Channel 3 "C"
+    st.select_channel(target)
+    assert st.channel_index == 2
+    assert st.current_channel() is target
+    # Delete channel 1 ("A"): target shifts from index 2 to index 1
+    del m.channels[0]
+    st.sync_channel_index()
+    assert st.channel_index == 1
+    assert st.current_channel() is target
+

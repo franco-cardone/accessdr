@@ -576,8 +576,8 @@ class RtlTcpBackend(SDRBackend):
             self._send_cmd(_CMD_SET_GAIN_MODE, 1)
             self._send_cmd(_CMD_SET_GAIN, int(gain * 10))
         if ppm != 0:
-            self._send_cmd(_CMD_SET_FREQ_CORRECTION, ppm)
-            self._last_ppm = int(ppm)
+            if self._send_cmd(_CMD_SET_FREQ_CORRECTION, int(ppm)):
+                self._last_ppm = int(ppm)
         self._send_cmd(_CMD_SET_OFFSET_TUNING, int(config.get("offset_tuning", False)))
         bw = config.get("tuner_bandwidth", 0)
         if bw:
@@ -643,16 +643,18 @@ class RtlTcpBackend(SDRBackend):
 
     # -- Command sending --
 
-    def _send_cmd(self, opcode: int, param: int) -> None:
+    def _send_cmd(self, opcode: int, param: int) -> bool:
         """Send a 5-byte command to the rtl_tcp server (thread-safe)."""
         data = struct.pack(">BI", opcode, param & 0xFFFFFFFF)
         with self._cmd_lock:
             if self._sock is None:
-                return
+                return False
             try:
                 self._sock.sendall(data)
+                return True
             except Exception as exc:  # noqa: BLE001
                 logger.warning("rtl_tcp send_cmd(0x%02x) failed: %s", opcode, exc)
+                return False
 
     # -- Live setters --
 
@@ -667,8 +669,8 @@ class RtlTcpBackend(SDRBackend):
 
     def set_ppm(self, ppm: int) -> None:
         if int(ppm) != self._last_ppm:
-            self._send_cmd(_CMD_SET_FREQ_CORRECTION, int(ppm))
-            self._last_ppm = int(ppm)
+            if self._send_cmd(_CMD_SET_FREQ_CORRECTION, int(ppm)):
+                self._last_ppm = int(ppm)
 
     def set_agc_mode(self, on: bool, gain_db: float = 30.0) -> None:
         self._send_cmd(_CMD_SET_AGC_MODE, int(on))

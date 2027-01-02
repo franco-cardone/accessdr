@@ -160,10 +160,17 @@ class SceneStore:
             if d.name not in have:
                 self.scenes.append(d)
 
-    def apply_region(self, region: str) -> None:
+    def apply_region(self, region: str, previous_region: Optional[str] = None) -> None:
         """Replace built-in bands with the plan for *region*, preserving custom bands."""
-        from config.regions import all_builtin_band_names
-        builtin = all_builtin_band_names() | {FREE_SCENE_NAME}
+        from config.regions import all_builtin_band_names, bands_for_region
+        if previous_region is not None:
+            builtin = (
+                set(bands_for_region(previous_region).keys())
+                | set(bands_for_region(region).keys())
+                | {FREE_SCENE_NAME}
+            )
+        else:
+            builtin = all_builtin_band_names() | {FREE_SCENE_NAME}
         custom = [s for s in self.scenes if s.name not in builtin]
         self.scenes = default_scenes(region=region) + custom
 

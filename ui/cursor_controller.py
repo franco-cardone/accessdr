@@ -269,6 +269,10 @@ class CursorController:
         offset = cursor_hz - self._settings.frequency
         self.set_demod_offset(offset)
 
+    def refresh_demod_marker(self) -> None:
+        """Recompute demod marker position for the current zoom span."""
+        self._update_demod_marker()
+
     def _update_demod_marker(self) -> None:
         """Sync the spectrum panel demod marker to the current offset."""
         if self._demod_offset == 0.0:
