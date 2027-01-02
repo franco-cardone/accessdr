@@ -132,7 +132,8 @@ SHORTCUT_GROUPS = [
         (N_("Enter listening frequency"), "Ctrl+O"),
         (N_("Tune up / down by step"), "Up / Down"),
         (N_("Tune up / down by 10x step"), "Shift+Up / Shift+Down"),
-        (N_("Cycle step size"), "S"),
+        (N_("Next / previous step size"), "S  /  Shift+S"),
+        (N_("Cycle frequency display unit"), "U"),
         (N_("Previous / next band"), "[  /  ]"),
     ]),
     (N_("VFO — Modulation (press M, then a letter)"), [

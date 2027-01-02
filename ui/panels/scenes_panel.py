@@ -18,19 +18,12 @@ import wx
 from accessibility import speech
 from config.modes import BW_OPTIONS, MODES, STEP_LABELS, STEPS
 from config.scenes import Scene, SceneStore
-from ui.formatting import fmt_freq, parse_freq
+from ui.formatting import fmt_freq
+from ui.frequency_input import FrequencyInput
 from ui.panels import band_tree
 
 # Step choice: a leading "follow tuning step" entry maps to step == 0.
 _STEP_VALUES = [0] + STEPS
-
-
-def _parse_opt_freq(text: str) -> Optional[int]:
-    """Parse an optional frequency field; blank → None."""
-    text = text.strip()
-    if not text:
-        return None
-    return parse_freq(text, default_unit="mhz")
 
 
 class ScenesPanel(wx.Panel):
@@ -98,12 +91,16 @@ class ScenesPanel(wx.Panel):
         )
         grid.Add(self._group_ctrl, 1, wx.EXPAND)
 
-        _label(_("Band start (MHz, blank = unbounded):"))
-        self._start_ctrl = wx.TextCtrl(self, name=_("Band start"))
+        _label(_("Band start (blank = unbounded):"))
+        self._start_ctrl = FrequencyInput(
+            self, name=_("Band start"), unit_name=_("Band start unit"), allow_blank=True
+        )
         grid.Add(self._start_ctrl, 1, wx.EXPAND)
 
-        _label(_("Band end (MHz, blank = unbounded):"))
-        self._end_ctrl = wx.TextCtrl(self, name=_("Band end"))
+        _label(_("Band end (blank = unbounded):"))
+        self._end_ctrl = FrequencyInput(
+            self, name=_("Band end"), unit_name=_("Band end unit"), allow_blank=True
+        )
         grid.Add(self._end_ctrl, 1, wx.EXPAND)
 
         _label(_("Modulation:"))
@@ -122,6 +119,7 @@ class ScenesPanel(wx.Panel):
         grid.Add(self._bw_ctrl, 1, wx.EXPAND)
 
         _label(_("Tuning step:"))
+        self._step_values = list(_STEP_VALUES)
         self._step_ctrl = wx.Choice(
             self,
             choices=[_("Follow tuning step")] + [_(s) for s in STEP_LABELS],
@@ -130,8 +128,13 @@ class ScenesPanel(wx.Panel):
         self._step_ctrl.SetSelection(0)
         grid.Add(self._step_ctrl, 1, wx.EXPAND)
 
-        _label(_("Default frequency (MHz, optional):"))
-        self._default_ctrl = wx.TextCtrl(self, name=_("Default frequency"))
+        _label(_("Default frequency (optional):"))
+        self._default_ctrl = FrequencyInput(
+            self,
+            name=_("Default frequency"),
+            unit_name=_("Default frequency unit"),
+            allow_blank=True,
+        )
         grid.Add(self._default_ctrl, 1, wx.EXPAND)
 
         form_sizer.Add(grid, 0, wx.EXPAND | wx.ALL, 6)
@@ -239,6 +242,17 @@ class ScenesPanel(wx.Panel):
         self._pending_overrides = {}     # overrides are mode-specific
         self._update_ms_btn()
 
+    def _set_step_choice(self, step_hz: int) -> None:
+        """Select *step_hz* in the step dropdown, preserving any custom band step."""
+        values = list(_STEP_VALUES)
+        labels = [_("Follow tuning step")] + [_(s) for s in STEP_LABELS]
+        if step_hz not in values:
+            values.append(step_hz)
+            labels.append(fmt_freq(step_hz))
+        self._step_values = values
+        self._step_ctrl.Set(labels)
+        self._step_ctrl.SetSelection(values.index(step_hz))
+
     def _on_select(self, _event) -> None:  # noqa: ANN001
         s = self._selected_scene()
         if s is None:
@@ -249,14 +263,12 @@ class ScenesPanel(wx.Panel):
             self._group_ctrl.SetSelection(self._group_keys.index(s.group))
         else:
             self._group_ctrl.SetValue(_(s.group) if s.group else "")
-        self._start_ctrl.SetValue("" if s.freq_start == 0 else fmt_freq(s.freq_start))
-        self._end_ctrl.SetValue("" if s.freq_end == 0 else fmt_freq(s.freq_end))
+        self._start_ctrl.set_hz(s.freq_start if s.freq_start else None)
+        self._end_ctrl.set_hz(s.freq_end if s.freq_end else None)
         self._mode_ctrl.SetStringSelection(s.mode)
         self._refresh_bw_choices(s.mode, s.bandwidth)
-        self._step_ctrl.SetSelection(
-            _STEP_VALUES.index(s.step) if s.step in _STEP_VALUES else 0
-        )
-        self._default_ctrl.SetValue("" if s.default_freq is None else fmt_freq(s.default_freq))
+        self._set_step_choice(s.step)
+        self._default_ctrl.set_hz(s.default_freq)
         self._squelch_ctrl.SetValue("" if s.squelch_sensitivity is None else str(s.squelch_sensitivity))
         self._pending_overrides = {k: getattr(s, k) for k in self._OVERRIDE_KEYS}
         self._update_ms_btn()
@@ -281,9 +293,9 @@ class ScenesPanel(wx.Panel):
             speech.output(_("Please enter a band name."))
             return None
         try:
-            start = _parse_opt_freq(self._start_ctrl.GetValue()) or 0
-            end = _parse_opt_freq(self._end_ctrl.GetValue()) or 0
-            default_freq = _parse_opt_freq(self._default_ctrl.GetValue())
+            start = self._start_ctrl.get_optional_hz() or 0
+            end = self._end_ctrl.get_optional_hz() or 0
+            default_freq = self._default_ctrl.get_optional_hz()
         except ValueError:
             speech.output(_("Invalid frequency."))
             return None
@@ -300,6 +312,12 @@ class ScenesPanel(wx.Panel):
             speech.output(_("Squelch sensitivity must be between 0 and 10."))
             return None
         group = self._resolve_group_key()
+        step_sel = self._step_ctrl.GetSelection()
+        step_hz = (
+            self._step_values[step_sel]
+            if 0 <= step_sel < len(self._step_values)
+            else 0
+        )
         try:
             scene = Scene(
                 name=name,
@@ -307,7 +325,7 @@ class ScenesPanel(wx.Panel):
                 freq_end=end,
                 mode=self._mode_ctrl.GetStringSelection(),
                 bandwidth=self._form_bandwidth(),
-                step=_STEP_VALUES[self._step_ctrl.GetSelection()],
+                step=step_hz,
                 default_freq=default_freq,
                 squelch_sensitivity=squelch_sensitivity,
                 group=group,
@@ -359,12 +377,12 @@ class ScenesPanel(wx.Panel):
             return
         freq_hz, mode, bandwidth = self._get_current_cb()
         self._name_ctrl.SetValue("")
-        self._start_ctrl.SetValue("")
-        self._end_ctrl.SetValue("")
+        self._start_ctrl.set_hz(None)
+        self._end_ctrl.set_hz(None)
         if mode in MODES:
             self._mode_ctrl.SetStringSelection(mode)
         self._refresh_bw_choices(mode, bandwidth)
-        self._default_ctrl.SetValue(fmt_freq(freq_hz))
+        self._default_ctrl.set_hz(freq_hz)
         self._pending_overrides = {}
         self._update_ms_btn()
         self._name_ctrl.SetFocus()

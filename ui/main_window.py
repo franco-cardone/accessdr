@@ -35,7 +35,14 @@ from core.platform_utils import elevate_process_priority
 from core.scanner import Scanner
 from core.signal_utils import s_meter
 from ui.cursor_controller import CursorController
-from ui.formatting import fmt_freq, freq_number, freq_unit, parse_freq
+from ui.formatting import (
+    DISPLAY_UNIT_CHOICES,
+    DISPLAY_UNIT_CODES,
+    display_unit_label,
+    fmt_freq,
+    set_display_unit,
+)
+from ui.frequency_input import FrequencyDialog
 from ui.panels.channels_panel import ChannelsPanel
 from ui.radio_controller import RadioController
 from ui.spectrum_controller import SpectrumController
@@ -56,6 +63,7 @@ class MainWindow(wx.Frame):
 
         # Load persisted settings
         self._settings = Settings.load()
+        self._settings.freq_unit = set_display_unit(self._settings.freq_unit)
 
         # Core objects
         self._audio = AudioOutput(
@@ -109,7 +117,11 @@ class MainWindow(wx.Frame):
         self._opstate.channel_index = self._settings.active_channel
 
         # Runtime state
-        self._step_idx = STEPS.index(self._settings.step) if self._settings.step in STEPS else 3
+        self._step_idx = (
+            STEPS.index(self._settings.step)
+            if self._settings.step in STEPS
+            else STEPS.index(1_000)
+        )
         self._last_spectrum: Optional[np.ndarray] = None
         self._sweeping: bool = False               # continuous sweep running
         self._mode_pending: bool = False           # waiting for mode letter after M
@@ -349,7 +361,26 @@ class MainWindow(wx.Frame):
         )
         self._step_choice.SetSelection(self._step_idx)
         self._step_choice.Bind(wx.EVT_CHOICE, self._on_step_change)
-        for w in (freq_label, self._freq_ctrl, tune_up, tune_dn, step_label, self._step_choice):
+
+        unit_label = wx.StaticText(page, label=_("Unit:"))
+        self._unit_choice = wx.Choice(
+            page,
+            choices=[_(lbl) for _code, lbl in DISPLAY_UNIT_CHOICES],
+            name=_("Frequency display unit"),
+        )
+        unit_idx = (
+            DISPLAY_UNIT_CODES.index(self._settings.freq_unit)
+            if self._settings.freq_unit in DISPLAY_UNIT_CODES
+            else 0
+        )
+        self._unit_choice.SetSelection(unit_idx)
+        self._unit_choice.Bind(wx.EVT_CHOICE, self._on_unit_change)
+
+        for w in (
+            freq_label, self._freq_ctrl, tune_up, tune_dn,
+            step_label, self._step_choice,
+            unit_label, self._unit_choice,
+        ):
             freq_row.Add(w, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
         sizer.Add(freq_row, 0, wx.ALL, 6)
 
@@ -427,58 +458,79 @@ class MainWindow(wx.Frame):
         self._open_freq_dialog()
 
     def _open_freq_dialog(self) -> None:
-        """Open a modal dialog to enter a new frequency."""
-        cur_hz = self._settings.frequency
-        unit = freq_unit(cur_hz)
-        dlg = wx.TextEntryDialog(
+        """Open a modal dialog to enter a new frequency with explicit unit selection."""
+        dlg = FrequencyDialog(
             self,
-            _("Enter frequency ({unit}):").format(unit=unit),
-            _("Tune to Frequency"),
-            value=freq_number(cur_hz),
+            title=_("Tune to Frequency"),
+            prompt=_("&Frequency:"),
+            initial_hz=self._settings.frequency,
         )
-        if dlg.ShowModal() == wx.ID_OK:
-            try:
-                freq_hz = parse_freq(dlg.GetValue(), default_unit=unit)
-            except ValueError:
-                speech.output(_("Invalid frequency."))
-                dlg.Destroy()
-                return
+        if dlg.ShowModal() == wx.ID_OK and dlg.frequency_hz is not None:
             self._cursor.reset_offset()
-            self._tune(freq_hz)
+            self._tune(dlg.frequency_hz)
         dlg.Destroy()
 
     def _open_demod_freq_dialog(self) -> None:
         """Open a modal dialog to set the demod (listening) frequency."""
-        cur_hz = int(self._cursor.listening_freq())
-        unit = freq_unit(cur_hz)
-        dlg = wx.TextEntryDialog(
+        dlg = FrequencyDialog(
             self,
-            _("Enter listening frequency ({unit}):").format(unit=unit),
-            _("Set Listening Frequency"),
-            value=freq_number(cur_hz),
+            title=_("Set Listening Frequency"),
+            prompt=_("&Listening frequency:"),
+            initial_hz=int(self._cursor.listening_freq()),
         )
-        if dlg.ShowModal() == wx.ID_OK:
-            try:
-                freq_hz = parse_freq(dlg.GetValue(), default_unit=unit)
-            except ValueError:
-                speech.output(_("Invalid frequency."))
-                dlg.Destroy()
-                return
-            offset = freq_hz - self._settings.frequency
+        if dlg.ShowModal() == wx.ID_OK and dlg.frequency_hz is not None:
+            offset = dlg.frequency_hz - self._settings.frequency
             self._cursor.set_demod_offset(offset)
-            speech.output(_("Listening {freq}").format(freq=fmt_freq(self._cursor.listening_freq())))
+            speech.output(
+                _("Listening {freq}").format(freq=fmt_freq(self._cursor.listening_freq()))
+            )
         dlg.Destroy()
 
     def _on_step_change(self, event: wx.CommandEvent) -> None:
         self._step_idx = event.GetSelection()
         self._settings.step = STEPS[self._step_idx]
+        self._schedule_save()
         speech.output(_("Step {step}").format(step=_(STEP_LABELS[self._step_idx])))
 
-    def _cycle_step(self) -> None:
-        self._step_idx = (self._step_idx + 1) % len(STEPS)
+    def _cycle_step(self, direction: int = +1) -> None:
+        self._step_idx = (self._step_idx + direction) % len(STEPS)
         self._step_choice.SetSelection(self._step_idx)
         self._settings.step = STEPS[self._step_idx]
+        self._schedule_save()
         speech.output(_("Step {step}").format(step=_(STEP_LABELS[self._step_idx])))
+
+    def _on_unit_change(self, event: wx.CommandEvent) -> None:
+        idx = event.GetSelection()
+        if 0 <= idx < len(DISPLAY_UNIT_CODES):
+            self._apply_freq_unit(DISPLAY_UNIT_CODES[idx], announce=True)
+
+    def _cycle_freq_unit(self) -> None:
+        cur = self._settings.freq_unit
+        idx = DISPLAY_UNIT_CODES.index(cur) if cur in DISPLAY_UNIT_CODES else 0
+        nxt = DISPLAY_UNIT_CODES[(idx + 1) % len(DISPLAY_UNIT_CODES)]
+        self._apply_freq_unit(nxt, announce=True)
+
+    def _apply_freq_unit(self, unit_code: str, announce: bool = True) -> None:
+        norm = set_display_unit(unit_code)
+        self._settings.freq_unit = norm
+        if hasattr(self, "_unit_choice"):
+            self._unit_choice.SetSelection(DISPLAY_UNIT_CODES.index(norm))
+        listen_hz = (
+            int(self._cursor.listening_freq())
+            if hasattr(self, "_cursor")
+            else self._settings.frequency
+        )
+        self._freq_ctrl.SetValue(fmt_freq(listen_hz))
+        self._memory_panel._refresh_list()
+        self._update_context_anchor()
+        self._schedule_save()
+        if announce:
+            speech.output(
+                _("Display unit {unit}, {freq}").format(
+                    unit=_(display_unit_label(norm)),
+                    freq=fmt_freq(listen_hz),
+                )
+            )
 
     # ==================================================================
     # Mode / bandwidth control
@@ -996,7 +1048,9 @@ class MainWindow(wx.Frame):
             # Frequency
             kb.ANNOUNCE_LO:         lambda: speech.output(_("LO {freq}").format(freq=fmt_freq(self._settings.frequency))),
             kb.ANNOUNCE_LISTEN:     lambda: speech.output(_("Listening {freq}").format(freq=fmt_freq(self._cursor.listening_freq()))),
-            kb.CYCLE_STEP:          self._cycle_step,
+            kb.CYCLE_STEP:          lambda: self._cycle_step(+1),
+            kb.CYCLE_STEP_BACK:     lambda: self._cycle_step(-1),
+            kb.CYCLE_FREQ_UNIT:     self._cycle_freq_unit,
             kb.FREQ_UP:             lambda: self._step_frequency(+1),
             kb.FREQ_DOWN:           lambda: self._step_frequency(-1),
             kb.FREQ_UP_FAST:        lambda: self._step_frequency(+10),
@@ -1309,6 +1363,8 @@ class MainWindow(wx.Frame):
                 self._memory_panel._refresh_list()
                 self._update_context_anchor()
                 self._persist_op_state()
+            if dlg.freq_unit_changed:
+                self._apply_freq_unit(self._settings.freq_unit, announce=False)
             if dlg.region_changed and self._settings.wfm_deemphasis == "auto":
                 self._radio.rebuild_wfm()
             if dlg.language_changed:
@@ -1319,6 +1375,13 @@ class MainWindow(wx.Frame):
                 speech.output(_("Regional bands and channel maps updated."))
             elif dlg.region_changed:
                 speech.output(_("Radio region updated."))
+            elif dlg.freq_unit_changed:
+                speech.output(
+                    _("Display unit {unit}, {freq}").format(
+                        unit=_(display_unit_label(self._settings.freq_unit)),
+                        freq=fmt_freq(self._cursor.listening_freq()),
+                    )
+                )
         dlg.Destroy()
 
     def _open_spectrum_dialog(self) -> None:

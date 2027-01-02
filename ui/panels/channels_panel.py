@@ -16,7 +16,8 @@ import wx
 from accessibility import speech
 from config.channels import Channel, ChannelMap, ChannelMapStore
 from config.modes import BW_OPTIONS, MODES
-from ui.formatting import fmt_freq, parse_freq
+from ui.formatting import fmt_freq
+from ui.frequency_input import FrequencyInput
 
 
 def bw_label(mode: str, value: int) -> str:
@@ -100,10 +101,12 @@ class ChannelsPanel(wx.Panel):
         grid.Add(self._label_ctrl, 1, wx.EXPAND)
 
         grid.Add(
-            wx.StaticText(self, label=_("Frequency (MHz or kHz):")),
+            wx.StaticText(self, label=_("Frequency:")),
             0, wx.ALIGN_CENTER_VERTICAL,
         )
-        self._freq_ctrl = wx.TextCtrl(self, name=_("Channel frequency"))
+        self._freq_ctrl = FrequencyInput(
+            self, name=_("Channel frequency"), unit_name=_("Channel frequency unit")
+        )
         grid.Add(self._freq_ctrl, 1, wx.EXPAND)
 
         grid.Add(wx.StaticText(self, label=_("Modulation:")), 0, wx.ALIGN_CENTER_VERTICAL)
@@ -277,7 +280,7 @@ class ChannelsPanel(wx.Panel):
             return
         self._num_ctrl.SetValue(ch.number)
         self._label_ctrl.SetValue(ch.label)
-        self._freq_ctrl.SetValue(fmt_freq(ch.frequency))
+        self._freq_ctrl.set_hz(ch.frequency)
         self._mode_ctrl.SetStringSelection(ch.mode)
         self._refresh_bw_choices(ch.mode, ch.bandwidth)
         self._squelch_ctrl.SetValue("" if ch.squelch_sensitivity is None else str(ch.squelch_sensitivity))
@@ -293,7 +296,7 @@ class ChannelsPanel(wx.Panel):
             speech.output(_("Please enter a label."))
             return
         try:
-            freq_hz = parse_freq(self._freq_ctrl.GetValue().strip(), default_unit="mhz")
+            freq_hz = self._freq_ctrl.get_hz()
         except ValueError:
             speech.output(_("Invalid frequency."))
             return
@@ -337,7 +340,7 @@ class ChannelsPanel(wx.Panel):
         number = cmap.next_number()
         self._num_ctrl.SetValue(number)
         self._label_ctrl.SetValue("")
-        self._freq_ctrl.SetValue(fmt_freq(freq_hz))
+        self._freq_ctrl.set_hz(freq_hz)
         if mode in MODES:
             self._mode_ctrl.SetStringSelection(mode)
         self._refresh_bw_choices(mode, bandwidth)

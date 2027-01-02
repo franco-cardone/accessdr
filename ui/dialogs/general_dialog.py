@@ -17,7 +17,7 @@ from accessibility import speech
 from config.regions import REGION_CHOICES, get_profile
 from config.settings import Settings
 from i18n import AVAILABLE_LANGUAGES
-from ui.formatting import fmt_freq
+from ui.formatting import DISPLAY_UNIT_CHOICES, DISPLAY_UNIT_CODES, fmt_freq
 
 
 class GeneralDialog(wx.Dialog):
@@ -34,6 +34,7 @@ class GeneralDialog(wx.Dialog):
         self.language_changed: bool = False
         self.region_changed: bool = False
         self.apply_regional_plan: bool = False
+        self.freq_unit_changed: bool = False
         self._build_ui()
         self.Fit()
         self.SetMinSize(self.GetSize())
@@ -82,6 +83,24 @@ class GeneralDialog(wx.Dialog):
         self._region_choice.Bind(wx.EVT_CHOICE, self._on_region_change)
         grid.Add(self._region_choice, 1, wx.EXPAND)
 
+        # --- Frequency display unit ---
+        unit_labels = [_(lbl) for _code, lbl in DISPLAY_UNIT_CHOICES]
+        grid.Add(
+            wx.StaticText(panel, label=_("Frequency display unit:")),
+            0, wx.ALIGN_CENTER_VERTICAL,
+        )
+        self._unit_choice = wx.Choice(
+            panel, choices=unit_labels, name=_("Frequency display unit"),
+        )
+        cur_unit = (getattr(self._settings, "freq_unit", "auto") or "auto").lower()
+        self._unit_choice.SetSelection(
+            DISPLAY_UNIT_CODES.index(cur_unit)
+            if cur_unit in DISPLAY_UNIT_CODES
+            else 0
+        )
+        self._unit_choice.Bind(wx.EVT_CHOICE, lambda _e: self._update_region_info())
+        grid.Add(self._unit_choice, 1, wx.EXPAND)
+
         sizer.Add(grid, 0, wx.EXPAND | wx.ALL, 12)
 
         # Live summary of the selected region's radio parameters
@@ -128,14 +147,21 @@ class GeneralDialog(wx.Dialog):
             return self._region_codes[idx]
         return "auto"
 
+    def _selected_unit_code(self) -> str:
+        idx = self._unit_choice.GetSelection()
+        if 0 <= idx < len(DISPLAY_UNIT_CODES):
+            return DISPLAY_UNIT_CODES[idx]
+        return "auto"
+
     def _update_region_info(self) -> None:
         code = self._selected_region_code()
+        unit = self._selected_unit_code()
         prof = get_profile(code)
         text = _(
             "FM: {fm_lo}–{fm_hi} ({deemph} µs), AM step: {am_step} kHz"
         ).format(
-            fm_lo=fmt_freq(prof.fm_start_hz),
-            fm_hi=fmt_freq(prof.fm_end_hz),
+            fm_lo=fmt_freq(prof.fm_start_hz, unit=unit),
+            fm_hi=fmt_freq(prof.fm_end_hz, unit=unit),
             deemph=prof.deemphasis_us,
             am_step=prof.am_step_hz // 1000,
         )
@@ -154,12 +180,15 @@ class GeneralDialog(wx.Dialog):
         lang_idx = self._lang_choice.GetSelection()
         new_lang = self._lang_codes[lang_idx] if 0 <= lang_idx < len(self._lang_codes) else ""
         new_region = self._selected_region_code()
+        new_unit = self._selected_unit_code()
 
         self.language_changed = new_lang != (self._settings.language or "")
         self.region_changed = new_region != (getattr(self._settings, "region", "auto") or "auto")
         self.apply_regional_plan = self._apply_plan_cb.GetValue()
+        self.freq_unit_changed = new_unit != (getattr(self._settings, "freq_unit", "auto") or "auto")
 
         self._settings.language = new_lang
         self._settings.region = new_region
+        self._settings.freq_unit = new_unit
         self._settings.save()
         self.EndModal(wx.ID_OK)

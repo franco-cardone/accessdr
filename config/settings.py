@@ -102,8 +102,9 @@ class Settings:
     rtl_tcp_servers: list = field(default_factory=list)
     rtl_tcp_active: int = -1             # index into servers, -1 = local
 
-    # Step
+    # Step & frequency display unit ("auto" | "hz" | "khz" | "mhz" | "ghz")
     step: int = 1_000               # Hz
+    freq_unit: str = "auto"
 
     # ------------------------------------------------------------------
     # Helpers

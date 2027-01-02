@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import builtins
+
+N_ = getattr(builtins, "N_", lambda s: s)
+
 MODES = ["WFM", "NFM", "AM", "USB", "LSB", "CW", "DSB"]
 
 MODE_KEYS = {
@@ -9,11 +13,19 @@ MODE_KEYS = {
     "U": "USB", "L": "LSB", "C": "CW", "D": "DSB",
 }
 
-STEPS = [1, 10, 100, 1_000, 10_000, 100_000, 1_000_000]
+STEPS = [
+    1, 10, 50, 100, 250, 500,
+    1_000, 2_500, 5_000, 6_250, 8_333, 9_000, 10_000, 12_500, 15_000, 20_000,
+    25_000, 50_000, 100_000, 200_000, 250_000, 500_000,
+    1_000_000, 2_500_000, 5_000_000, 10_000_000,
+]
 
 STEP_LABELS = [
-    N_("1 Hz"), N_("10 Hz"), N_("100 Hz"), N_("1 kHz"),
-    N_("10 kHz"), N_("100 kHz"), N_("1 MHz"),
+    N_("1 Hz"), N_("10 Hz"), N_("50 Hz"), N_("100 Hz"), N_("250 Hz"), N_("500 Hz"),
+    N_("1 kHz"), N_("2.5 kHz"), N_("5 kHz"), N_("6.25 kHz"), N_("8.33 kHz"),
+    N_("9 kHz"), N_("10 kHz"), N_("12.5 kHz"), N_("15 kHz"), N_("20 kHz"),
+    N_("25 kHz"), N_("50 kHz"), N_("100 kHz"), N_("200 kHz"), N_("250 kHz"), N_("500 kHz"),
+    N_("1 MHz"), N_("2.5 MHz"), N_("5 MHz"), N_("10 MHz"),
 ]
 
 BW_OPTIONS = {

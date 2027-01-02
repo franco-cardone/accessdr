@@ -19,6 +19,7 @@ from config.channels import ChannelMapStore
 from config.scenes import SceneStore
 from core.scanner import Scanner, ScanResult
 from ui.formatting import fmt_freq
+from ui.frequency_input import FrequencyInput
 
 # Fallback step when a band defines no step of its own.
 _DEFAULT_STEP_HZ = 100_000
@@ -28,7 +29,11 @@ _SRC_MAP = 1
 
 
 def _fmt_step(step_hz: int) -> str:
-    """Format a scan step cleanly, preserving fractional kHz (e.g. 12.5 kHz) and Hz."""
+    """Format a scan step cleanly (Hz, kHz, or MHz)."""
+    if step_hz >= 1_000_000:
+        if step_hz % 1_000_000 == 0:
+            return f"{step_hz // 1_000_000} MHz"
+        return f"{step_hz / 1_000_000:g} MHz"
     if step_hz < 1000:
         return f"{step_hz} Hz"
     if step_hz % 1000 == 0:
@@ -104,18 +109,22 @@ class ScannerDialog(wx.Frame):
         grid.Add(self._band_choice, 1, wx.EXPAND)
 
         # Optional min/max frequency override
-        grid.Add(wx.StaticText(panel, label=_("Min freq (MHz):")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self._min_freq = wx.SpinCtrlDouble(
-            panel, min=0, max=2000, inc=0.1, name=_("Minimum frequency"),
+        grid.Add(wx.StaticText(panel, label=_("Min frequency:")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self._min_freq = FrequencyInput(
+            panel,
+            name=_("Minimum frequency"),
+            unit_name=_("Minimum frequency unit"),
+            on_change=self._update_info,
         )
-        self._min_freq.SetDigits(3)
         grid.Add(self._min_freq, 1, wx.EXPAND)
 
-        grid.Add(wx.StaticText(panel, label=_("Max freq (MHz):")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self._max_freq = wx.SpinCtrlDouble(
-            panel, min=0, max=2000, inc=0.1, name=_("Maximum frequency"),
+        grid.Add(wx.StaticText(panel, label=_("Max frequency:")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self._max_freq = FrequencyInput(
+            panel,
+            name=_("Maximum frequency"),
+            unit_name=_("Maximum frequency unit"),
+            on_change=self._update_info,
         )
-        self._max_freq.SetDigits(3)
         grid.Add(self._max_freq, 1, wx.EXPAND)
 
         self._populate_freq_limits()
@@ -204,10 +213,8 @@ class ScannerDialog(wx.Frame):
         band = self._selected_band()
         if band is None:
             return
-        self._min_freq.SetRange(band.freq_start / 1e6, band.freq_end / 1e6)
-        self._max_freq.SetRange(band.freq_start / 1e6, band.freq_end / 1e6)
-        self._min_freq.SetValue(band.freq_start / 1e6)
-        self._max_freq.SetValue(band.freq_end / 1e6)
+        self._min_freq.set_hz(band.freq_start)
+        self._max_freq.set_hz(band.freq_end)
 
     def _sync_enabled(self) -> None:
         is_band = self._source.GetSelection() == _SRC_BAND
@@ -230,16 +237,22 @@ class ScannerDialog(wx.Frame):
 
     def _scan_range(self):
         """Return (start_hz, end_hz) from the freq controls."""
-        return round(self._min_freq.GetValue() * 1e6), round(self._max_freq.GetValue() * 1e6)
+        return self._min_freq.get_hz(), self._max_freq.get_hz()
 
     def _update_info(self) -> None:
+        if not hasattr(self, "_info"):
+            return
         if self._source.GetSelection() == _SRC_BAND:
             band = self._selected_band()
             if band is None:
                 self._info.SetLabel(_("No scannable bands. Define a bounded band first."))
                 return
             step = band.step if band.step > 0 else _DEFAULT_STEP_HZ
-            start_hz, end_hz = self._scan_range()
+            try:
+                start_hz, end_hz = self._scan_range()
+            except ValueError:
+                self._info.SetLabel(_("Enter valid minimum and maximum frequencies."))
+                return
             self._info.SetLabel(
                 _("{start} to {stop}, step {step}, {mode}").format(
                     start=fmt_freq(start_hz),
@@ -271,7 +284,11 @@ class ScannerDialog(wx.Frame):
                 speech.output(_("No band selected."))
                 return
             step = band.step if band.step > 0 else _DEFAULT_STEP_HZ
-            start_hz, end_hz = self._scan_range()
+            try:
+                start_hz, end_hz = self._scan_range()
+            except ValueError:
+                speech.output(_("Invalid frequency."))
+                return
             if start_hz >= end_hz:
                 speech.output(_("Min frequency must be less than max."))
                 return
