@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Optional
 
 import wx
+from accessibility import speech
 from accessibility.sonification import Sonification
 from config.settings import Settings
 
@@ -27,7 +28,7 @@ class SpectrumDialog(wx.Dialog):
             title=_("Spectrum Settings"),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
-        self.SetName("Spectrum Settings")
+        self.SetName(_("Spectrum Settings"))
         self._settings = settings
         self._son = sonification
         self._build_ui()
@@ -50,7 +51,7 @@ class SpectrumDialog(wx.Dialog):
         fft_sizes = [256, 512, 1024, 2048, 4096]
         fft_labels = [str(s) for s in fft_sizes]
         fft_grid.Add(wx.StaticText(panel, label=_("FFT Size:")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self._fft_choice = wx.Choice(panel, choices=fft_labels, name="FFT Size")
+        self._fft_choice = wx.Choice(panel, choices=fft_labels, name=_("FFT Size"))
         try:
             fft_idx = fft_sizes.index(self._settings.fft_size)
         except ValueError:
@@ -70,21 +71,21 @@ class SpectrumDialog(wx.Dialog):
         son_grid.Add(wx.StaticText(panel, label=_("Weak signal pitch (Hz):")), 0, wx.ALIGN_CENTER_VERTICAL)
         self._min_pitch = wx.SpinCtrl(
             panel, value=str(self._settings.sonification_min_hz),
-            min=100, max=2000, name="Weak signal pitch Hz"
+            min=100, max=2000, name=_("Weak signal pitch Hz")
         )
         son_grid.Add(self._min_pitch, 1, wx.EXPAND)
 
         son_grid.Add(wx.StaticText(panel, label=_("Strong signal pitch (Hz):")), 0, wx.ALIGN_CENTER_VERTICAL)
         self._max_pitch = wx.SpinCtrl(
             panel, value=str(self._settings.sonification_max_hz),
-            min=500, max=8000, name="Strong signal pitch Hz"
+            min=500, max=8000, name=_("Strong signal pitch Hz")
         )
         son_grid.Add(self._max_pitch, 1, wx.EXPAND)
 
         son_grid.Add(wx.StaticText(panel, label=_("Sweep speed (s):")), 0, wx.ALIGN_CENTER_VERTICAL)
         self._sweep_speed = wx.SpinCtrlDouble(
             panel, value=str(self._settings.sonification_sweep_speed),
-            min=0.5, max=30.0, inc=0.5, name="Sweep speed seconds"
+            min=0.5, max=30.0, inc=0.5, name=_("Sweep speed seconds")
         )
         son_grid.Add(self._sweep_speed, 1, wx.EXPAND)
 
@@ -94,7 +95,7 @@ class SpectrumDialog(wx.Dialog):
         )
         self._spec_avg = wx.SpinCtrlDouble(
             panel, value=str(self._settings.spectrum_averaging_ms),
-            min=0.0, max=500.0, inc=10.0, name="Spectrum averaging ms"
+            min=0.0, max=500.0, inc=10.0, name=_("Spectrum averaging ms")
         )
         son_grid.Add(self._spec_avg, 1, wx.EXPAND)
 
@@ -104,7 +105,7 @@ class SpectrumDialog(wx.Dialog):
         )
         self._pitch_smooth = wx.SpinCtrlDouble(
             panel, value=str(self._settings.pitch_smoothing_ms),
-            min=0.0, max=200.0, inc=5.0, name="Pitch smoothing ms"
+            min=0.0, max=200.0, inc=5.0, name=_("Pitch smoothing ms")
         )
         son_grid.Add(self._pitch_smooth, 1, wx.EXPAND)
 
@@ -119,7 +120,11 @@ class SpectrumDialog(wx.Dialog):
 
         from ui.colormaps import COLORMAP_NAMES
         wf_grid.Add(wx.StaticText(panel, label=_("Colour Scheme:")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self._wf_colormap = wx.Choice(panel, choices=COLORMAP_NAMES, name="Waterfall Colour Scheme")
+        self._wf_colormap = wx.Choice(
+            panel,
+            choices=[_(name) for name in COLORMAP_NAMES],
+            name=_("Waterfall Colour Scheme"),
+        )
         try:
             cm_idx = COLORMAP_NAMES.index(self._settings.waterfall_colormap)
         except ValueError:
@@ -130,14 +135,14 @@ class SpectrumDialog(wx.Dialog):
         wf_grid.Add(wx.StaticText(panel, label=_("dB Floor (brightness):")), 0, wx.ALIGN_CENTER_VERTICAL)
         self._wf_floor = wx.SpinCtrl(
             panel, value=str(int(self._settings.waterfall_db_floor)),
-            min=-120, max=0, name="Waterfall dB Floor"
+            min=-120, max=0, name=_("Waterfall dB Floor")
         )
         wf_grid.Add(self._wf_floor, 1, wx.EXPAND)
 
         wf_grid.Add(wx.StaticText(panel, label=_("dB Ceiling (contrast):")), 0, wx.ALIGN_CENTER_VERTICAL)
         self._wf_ceiling = wx.SpinCtrl(
             panel, value=str(int(self._settings.waterfall_db_ceiling)),
-            min=-80, max=0, name="Waterfall dB Ceiling"
+            min=-80, max=0, name=_("Waterfall dB Ceiling")
         )
         wf_grid.Add(self._wf_ceiling, 1, wx.EXPAND)
 
@@ -153,17 +158,17 @@ class SpectrumDialog(wx.Dialog):
         sp_grid.Add(wx.StaticText(panel, label=_("Peak count (F key):")), 0, wx.ALIGN_CENTER_VERTICAL)
         self._peak_count = wx.SpinCtrl(
             panel, value=str(self._settings.speech_peak_count),
-            min=1, max=10, name="Peak count"
+            min=1, max=10, name=_("Peak count")
         )
         sp_grid.Add(self._peak_count, 1, wx.EXPAND)
 
         sp_grid.Add(
-            wx.StaticText(panel, label=_("Auto-announce threshold (dBm):")),
+            wx.StaticText(panel, label=_("Auto-announce threshold (dBFS):")),
             0, wx.ALIGN_CENTER_VERTICAL,
         )
         self._announce_thresh = wx.SpinCtrl(
             panel, value=str(int(self._settings.auto_announce_threshold)),
-            min=-120, max=0, name="Auto-announce threshold dBm"
+            min=-120, max=0, name=_("Auto-announce threshold dBFS")
         )
         sp_grid.Add(self._announce_thresh, 1, wx.EXPAND)
 
@@ -190,13 +195,25 @@ class SpectrumDialog(wx.Dialog):
     # ------------------------------------------------------------------
 
     def _on_ok(self, _event: wx.CommandEvent) -> None:
+        min_pitch = self._min_pitch.GetValue()
+        max_pitch = self._max_pitch.GetValue()
+        if min_pitch >= max_pitch:
+            speech.output(_("Weak signal pitch must be lower than strong signal pitch."))
+            return
+
+        wf_floor = float(self._wf_floor.GetValue())
+        wf_ceiling = float(self._wf_ceiling.GetValue())
+        if wf_floor >= wf_ceiling:
+            speech.output(_("Waterfall dB floor must be lower than dB ceiling."))
+            return
+
         fft_sizes = [256, 512, 1024, 2048, 4096]
         idx = self._fft_choice.GetSelection()
         if 0 <= idx < len(fft_sizes):
             self._settings.fft_size = fft_sizes[idx]
 
-        self._settings.sonification_min_hz = self._min_pitch.GetValue()
-        self._settings.sonification_max_hz = self._max_pitch.GetValue()
+        self._settings.sonification_min_hz = min_pitch
+        self._settings.sonification_max_hz = max_pitch
         self._settings.sonification_sweep_speed = self._sweep_speed.GetValue()
         self._settings.spectrum_averaging_ms = self._spec_avg.GetValue()
         self._settings.pitch_smoothing_ms = self._pitch_smooth.GetValue()
@@ -208,8 +225,8 @@ class SpectrumDialog(wx.Dialog):
         cm_idx = self._wf_colormap.GetSelection()
         if 0 <= cm_idx < len(COLORMAP_NAMES):
             self._settings.waterfall_colormap = COLORMAP_NAMES[cm_idx]
-        self._settings.waterfall_db_floor = float(self._wf_floor.GetValue())
-        self._settings.waterfall_db_ceiling = float(self._wf_ceiling.GetValue())
+        self._settings.waterfall_db_floor = wf_floor
+        self._settings.waterfall_db_ceiling = wf_ceiling
 
         self._settings.save()
 

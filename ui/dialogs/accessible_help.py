@@ -55,7 +55,8 @@ def _user_guide_body() -> str | None:
     if not os.path.isfile(path):
         return None
     try:
-        text = open(path, encoding="utf-8").read()
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
     except OSError:
         return None
     # AccessibleHtmlDialog wraps the fragment in its own document, so hand it
@@ -111,13 +112,14 @@ def show_user_guide(parent) -> bool:
 SHORTCUT_GROUPS = [
     (N_("Global (any mode)"), [
         (N_("Start / Stop radio"), "F2"),
-        (N_("Pause / Resume radio"), "Space"),
         (N_("Mute / Unmute"), "F3"),
         (N_("Volume up / down"), "F11 / F12"),
-        (N_("Squelch sensitivity up / down"), "Shift+F11 / Shift+F12"),
-        (N_("Squelch on / off"), "Ctrl+Shift+A"),
+        (N_("RF gain up / down"), "Shift+F11 / Shift+F12"),
+        (N_("Squelch sensitivity up / down"), "Ctrl+F11 / Ctrl+F12"),
+        (N_("Squelch on / off"), "Ctrl+Shift+A  (or Ctrl+F4)"),
         (N_("Monitor (hold to defeat squelch)"), "L  (or F4)"),
         (N_("Read signal / status info"), "I"),
+        (N_("Read signal level"), "D"),
         (N_("Toggle VFO / Memory mode"), "V"),
         (N_("Channel up / down (Memory), or frequency step (VFO)"), "Page Up / Page Down"),
         (N_("Toggle recording"), "R"),
@@ -130,7 +132,8 @@ SHORTCUT_GROUPS = [
         (N_("Enter listening frequency"), "Ctrl+O"),
         (N_("Tune up / down by step"), "Up / Down"),
         (N_("Tune up / down by 10x step"), "Shift+Up / Shift+Down"),
-        (N_("Cycle step size"), "S"),
+        (N_("Next / previous step size"), "S  /  Shift+S"),
+        (N_("Cycle frequency display unit"), "U"),
         (N_("Previous / next band"), "[  /  ]"),
     ]),
     (N_("VFO — Modulation (press M, then a letter)"), [
@@ -162,6 +165,7 @@ SHORTCUT_GROUPS = [
         (N_("Spectrum Settings"), "Ctrl+S"),
         (N_("Audio Settings"), "Ctrl+D"),
         (N_("Recording Settings"), "Ctrl+E"),
+        (N_("Language & Region"), "Ctrl+L"),
         (N_("Scanner"), "Ctrl+N"),
         (N_("Channels"), "Ctrl+B"),
         (N_("Bands"), "Ctrl+Shift+B"),

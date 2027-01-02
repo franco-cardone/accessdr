@@ -18,19 +18,12 @@ import wx
 from accessibility import speech
 from config.modes import BW_OPTIONS, MODES, STEP_LABELS, STEPS
 from config.scenes import Scene, SceneStore
-from ui.formatting import fmt_freq, parse_freq
+from ui.formatting import fmt_freq
+from ui.frequency_input import FrequencyInput
 from ui.panels import band_tree
 
 # Step choice: a leading "follow tuning step" entry maps to step == 0.
 _STEP_VALUES = [0] + STEPS
-
-
-def _parse_opt_freq(text: str) -> Optional[int]:
-    """Parse an optional frequency field; blank → None."""
-    text = text.strip()
-    if not text:
-        return None
-    return parse_freq(text, default_unit="mhz")
 
 
 class ScenesPanel(wx.Panel):
@@ -45,12 +38,14 @@ class ScenesPanel(wx.Panel):
         on_changed: Optional[Callable[[], None]] = None,
     ) -> None:
         super().__init__(parent)
-        self.SetName("Bands panel")
+        self.SetName(_("Bands panel"))
         self._store = store
         self._on_apply_cb = on_apply
         self._get_current_cb = get_current
         self._on_changed_cb = on_changed
         self._pending_overrides: dict = {}   # mode overrides for the form
+        self._group_keys: list[str] = []
+        self._selected_group_key: str = ""
         self._build_ui()
         self._refresh_tree()
         self._refresh_bw_choices("WFM")
@@ -68,7 +63,7 @@ class ScenesPanel(wx.Panel):
             self,
             style=wx.TR_HIDE_ROOT | wx.TR_HAS_BUTTONS | wx.TR_SINGLE
             | wx.TR_FULL_ROW_HIGHLIGHT | wx.BORDER_SUNKEN,
-            name="Bands tree",
+            name=_("Bands tree"),
         )
         self._root = self._tree.AddRoot("bands")
         sizer.Add(self._tree, 1, wx.EXPAND | wx.ALL, 8)
@@ -85,47 +80,61 @@ class ScenesPanel(wx.Panel):
             grid.Add(wx.StaticText(self, label=text), 0, wx.ALIGN_CENTER_VERTICAL)
 
         _label(_("Name:"))
-        self._name_ctrl = wx.TextCtrl(self, name="Band name")
+        self._name_ctrl = wx.TextCtrl(self, name=_("Band name"))
         grid.Add(self._name_ctrl, 1, wx.EXPAND)
 
         _label(_("Group:"))
-        self._group_ctrl = wx.ComboBox(self, choices=band_tree.group_order(), name="Band group")
+        self._group_ctrl = wx.ComboBox(
+            self,
+            choices=[_(g) for g in band_tree.group_order()],
+            name=_("Band group"),
+        )
         grid.Add(self._group_ctrl, 1, wx.EXPAND)
 
-        _label(_("Band start (MHz, blank = unbounded):"))
-        self._start_ctrl = wx.TextCtrl(self, name="Band start")
+        _label(_("Band start (blank = unbounded):"))
+        self._start_ctrl = FrequencyInput(
+            self, name=_("Band start"), unit_name=_("Band start unit"), allow_blank=True
+        )
         grid.Add(self._start_ctrl, 1, wx.EXPAND)
 
-        _label(_("Band end (MHz, blank = unbounded):"))
-        self._end_ctrl = wx.TextCtrl(self, name="Band end")
+        _label(_("Band end (blank = unbounded):"))
+        self._end_ctrl = FrequencyInput(
+            self, name=_("Band end"), unit_name=_("Band end unit"), allow_blank=True
+        )
         grid.Add(self._end_ctrl, 1, wx.EXPAND)
 
         _label(_("Modulation:"))
         mode_box = wx.BoxSizer(wx.HORIZONTAL)
-        self._mode_ctrl = wx.Choice(self, choices=MODES, name="Band modulation")
+        self._mode_ctrl = wx.Choice(self, choices=MODES, name=_("Band modulation"))
         self._mode_ctrl.SetSelection(0)
         self._mode_ctrl.Bind(wx.EVT_CHOICE, self._on_mode_change)
-        self._ms_btn = wx.Button(self, label=_("Settings…"), name="Band modulation settings")
+        self._ms_btn = wx.Button(self, label=_("Settings…"), name=_("Band modulation settings"))
         self._ms_btn.Bind(wx.EVT_BUTTON, self._on_mode_settings)
         mode_box.Add(self._mode_ctrl, 0, wx.RIGHT, 6)
         mode_box.Add(self._ms_btn, 0)
         grid.Add(mode_box, 1, wx.EXPAND)
 
         _label(_("Bandwidth:"))
-        self._bw_ctrl = wx.Choice(self, name="Band bandwidth")
+        self._bw_ctrl = wx.Choice(self, name=_("Band bandwidth"))
         grid.Add(self._bw_ctrl, 1, wx.EXPAND)
 
         _label(_("Tuning step:"))
+        self._step_values = list(_STEP_VALUES)
         self._step_ctrl = wx.Choice(
             self,
             choices=[_("Follow tuning step")] + [_(s) for s in STEP_LABELS],
-            name="Band step",
+            name=_("Band step"),
         )
         self._step_ctrl.SetSelection(0)
         grid.Add(self._step_ctrl, 1, wx.EXPAND)
 
-        _label(_("Default frequency (MHz, optional):"))
-        self._default_ctrl = wx.TextCtrl(self, name="Default frequency")
+        _label(_("Default frequency (optional):"))
+        self._default_ctrl = FrequencyInput(
+            self,
+            name=_("Default frequency"),
+            unit_name=_("Default frequency unit"),
+            allow_blank=True,
+        )
         grid.Add(self._default_ctrl, 1, wx.EXPAND)
 
         form_sizer.Add(grid, 0, wx.EXPAND | wx.ALL, 6)
@@ -136,14 +145,14 @@ class ScenesPanel(wx.Panel):
         adv_grid = wx.FlexGridSizer(cols=2, vgap=6, hgap=8)
         adv_grid.AddGrowableCol(1)
         adv_grid.Add(wx.StaticText(self, label=_("Squelch sensitivity (0–10):")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self._squelch_ctrl = wx.TextCtrl(self, name="Squelch sensitivity override")
+        self._squelch_ctrl = wx.TextCtrl(self, name=_("Squelch sensitivity override"))
         adv_grid.Add(self._squelch_ctrl, 1, wx.EXPAND)
         adv_sizer.Add(adv_grid, 0, wx.EXPAND | wx.ALL, 6)
         form_sizer.Add(adv_sizer, 0, wx.EXPAND | wx.ALL, 4)
 
         form_btns = wx.BoxSizer(wx.HORIZONTAL)
-        save_btn = wx.Button(self, label=_("Save Band"), name="Save band")
-        vfo_btn = wx.Button(self, label=_("Store Current VFO"), name="Store current VFO as band")
+        save_btn = wx.Button(self, label=_("Save Band"), name=_("Save band"))
+        vfo_btn = wx.Button(self, label=_("Store Current VFO"), name=_("Store current VFO as band"))
         save_btn.Bind(wx.EVT_BUTTON, self._on_save_scene)
         vfo_btn.Bind(wx.EVT_BUTTON, self._on_store_vfo)
         form_btns.Add(save_btn, 0, wx.RIGHT, 6)
@@ -153,10 +162,10 @@ class ScenesPanel(wx.Panel):
 
         # Action buttons (Apply / Delete / Import / Export)
         btn_row = wx.BoxSizer(wx.HORIZONTAL)
-        apply_btn = wx.Button(self, label=_("Apply Selected"), name="Apply selected band")
-        del_btn = wx.Button(self, label=_("Delete Selected"), name="Delete selected band")
-        imp_btn = wx.Button(self, label=_("Import…"), name="Import band plan")
-        exp_btn = wx.Button(self, label=_("Export…"), name="Export band plan")
+        apply_btn = wx.Button(self, label=_("Apply Selected"), name=_("Apply selected band"))
+        del_btn = wx.Button(self, label=_("Delete Selected"), name=_("Delete selected band"))
+        imp_btn = wx.Button(self, label=_("Import…"), name=_("Import band plan"))
+        exp_btn = wx.Button(self, label=_("Export…"), name=_("Export band plan"))
         apply_btn.Bind(wx.EVT_BUTTON, self._on_apply_selected)
         del_btn.Bind(wx.EVT_BUTTON, self._on_delete)
         imp_btn.Bind(wx.EVT_BUTTON, self._on_import)
@@ -180,7 +189,8 @@ class ScenesPanel(wx.Panel):
         for s in self._store.get_all():
             if s.group and s.group not in groups:
                 groups.append(s.group)
-        self._group_ctrl.Set(groups)
+        self._group_keys = groups
+        self._group_ctrl.Set([_(g) for g in groups])
 
     def _selected_scene(self) -> Optional[Scene]:
         return band_tree.selected(self._tree)
@@ -232,23 +242,50 @@ class ScenesPanel(wx.Panel):
         self._pending_overrides = {}     # overrides are mode-specific
         self._update_ms_btn()
 
+    def _set_step_choice(self, step_hz: int) -> None:
+        """Select *step_hz* in the step dropdown, preserving any custom band step."""
+        values = list(_STEP_VALUES)
+        labels = [_("Follow tuning step")] + [_(s) for s in STEP_LABELS]
+        if step_hz not in values:
+            values.append(step_hz)
+            labels.append(fmt_freq(step_hz))
+        self._step_values = values
+        self._step_ctrl.Set(labels)
+        self._step_ctrl.SetSelection(values.index(step_hz))
+
     def _on_select(self, _event) -> None:  # noqa: ANN001
         s = self._selected_scene()
         if s is None:
             return
         self._name_ctrl.SetValue(s.name)
-        self._group_ctrl.SetValue(s.group)
-        self._start_ctrl.SetValue("" if s.freq_start == 0 else fmt_freq(s.freq_start))
-        self._end_ctrl.SetValue("" if s.freq_end == 0 else fmt_freq(s.freq_end))
+        self._selected_group_key = s.group or ""
+        if s.group in self._group_keys:
+            self._group_ctrl.SetSelection(self._group_keys.index(s.group))
+        else:
+            self._group_ctrl.SetValue(_(s.group) if s.group else "")
+        self._start_ctrl.set_hz(s.freq_start if s.freq_start else None)
+        self._end_ctrl.set_hz(s.freq_end if s.freq_end else None)
         self._mode_ctrl.SetStringSelection(s.mode)
         self._refresh_bw_choices(s.mode, s.bandwidth)
-        self._step_ctrl.SetSelection(
-            _STEP_VALUES.index(s.step) if s.step in _STEP_VALUES else 0
-        )
-        self._default_ctrl.SetValue("" if s.default_freq is None else fmt_freq(s.default_freq))
+        self._set_step_choice(s.step)
+        self._default_ctrl.set_hz(s.default_freq)
         self._squelch_ctrl.SetValue("" if s.squelch_sensitivity is None else str(s.squelch_sensitivity))
         self._pending_overrides = {k: getattr(s, k) for k in self._OVERRIDE_KEYS}
         self._update_ms_btn()
+
+    def _resolve_group_key(self) -> str:
+        raw_group = self._group_ctrl.GetValue().strip()
+        if not raw_group:
+            return ""
+        sel = self._group_ctrl.GetSelection()
+        if 0 <= sel < len(self._group_keys) and self._group_ctrl.GetString(sel) == raw_group:
+            return self._group_keys[sel]
+        if self._selected_group_key and _(self._selected_group_key) == raw_group:
+            return self._selected_group_key
+        for key in self._group_keys:
+            if _(key) == raw_group:
+                return key
+        return raw_group
 
     def _read_form(self) -> Optional[Scene]:
         name = self._name_ctrl.GetValue().strip()
@@ -256,14 +293,31 @@ class ScenesPanel(wx.Panel):
             speech.output(_("Please enter a band name."))
             return None
         try:
-            start = _parse_opt_freq(self._start_ctrl.GetValue()) or 0
-            end = _parse_opt_freq(self._end_ctrl.GetValue()) or 0
-            default_freq = _parse_opt_freq(self._default_ctrl.GetValue())
+            start = self._start_ctrl.get_optional_hz() or 0
+            end = self._end_ctrl.get_optional_hz() or 0
+            default_freq = self._default_ctrl.get_optional_hz()
         except ValueError:
             speech.output(_("Invalid frequency."))
             return None
+        if (start != 0 or end != 0) and not (0 < start < end):
+            speech.output(_("Band start must be less than band end."))
+            return None
         sq_text = self._squelch_ctrl.GetValue().strip()
-        group = self._group_ctrl.GetValue().strip()
+        try:
+            squelch_sensitivity = int(sq_text) if sq_text else None
+        except ValueError:
+            speech.output(_("Invalid numeric value."))
+            return None
+        if squelch_sensitivity is not None and not (0 <= squelch_sensitivity <= 10):
+            speech.output(_("Squelch sensitivity must be between 0 and 10."))
+            return None
+        group = self._resolve_group_key()
+        step_sel = self._step_ctrl.GetSelection()
+        step_hz = (
+            self._step_values[step_sel]
+            if 0 <= step_sel < len(self._step_values)
+            else 0
+        )
         try:
             scene = Scene(
                 name=name,
@@ -271,9 +325,9 @@ class ScenesPanel(wx.Panel):
                 freq_end=end,
                 mode=self._mode_ctrl.GetStringSelection(),
                 bandwidth=self._form_bandwidth(),
-                step=_STEP_VALUES[self._step_ctrl.GetSelection()],
+                step=step_hz,
                 default_freq=default_freq,
-                squelch_sensitivity=int(sq_text) if sq_text else None,
+                squelch_sensitivity=squelch_sensitivity,
                 group=group,
             )
         except ValueError:
@@ -316,19 +370,19 @@ class ScenesPanel(wx.Panel):
             self._store.add(scene)
         self._refresh_tree()
         self._notify_changed()
-        speech.output(_("Saved band {name}.").format(name=scene.name))
+        speech.output(_("Saved band {name}.").format(name=_(scene.name)))
 
     def _on_store_vfo(self, _event: wx.CommandEvent) -> None:
         if self._get_current_cb is None:
             return
         freq_hz, mode, bandwidth = self._get_current_cb()
         self._name_ctrl.SetValue("")
-        self._start_ctrl.SetValue("")
-        self._end_ctrl.SetValue("")
+        self._start_ctrl.set_hz(None)
+        self._end_ctrl.set_hz(None)
         if mode in MODES:
             self._mode_ctrl.SetStringSelection(mode)
         self._refresh_bw_choices(mode, bandwidth)
-        self._default_ctrl.SetValue(fmt_freq(freq_hz))
+        self._default_ctrl.set_hz(freq_hz)
         self._pending_overrides = {}
         self._update_ms_btn()
         self._name_ctrl.SetFocus()
@@ -354,7 +408,7 @@ class ScenesPanel(wx.Panel):
         self._store.scenes.remove(s)
         self._refresh_tree()
         self._notify_changed()
-        speech.output(_("Deleted band {name}.").format(name=s.name))
+        speech.output(_("Deleted band {name}.").format(name=_(s.name)))
 
     # ------------------------------------------------------------------
     # Import / export (whole band plan)
@@ -385,8 +439,10 @@ class ScenesPanel(wx.Panel):
             try:
                 with open(fd.GetPath(), "r", encoding="utf-8") as fh:
                     data = json.load(fh)
-                imported = [Scene(**item) for item in data]
-            except (OSError, json.JSONDecodeError, TypeError, KeyError) as exc:
+                if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+                    raise ValueError("Invalid band plan format")
+                imported = [Scene.from_dict(item) for item in data]
+            except (OSError, json.JSONDecodeError, TypeError, KeyError, ValueError) as exc:
                 speech.output(_("Import failed: {err}").format(err=exc))
                 return
         by_name = {s.name: s for s in self._store.scenes}

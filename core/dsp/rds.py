@@ -47,14 +47,19 @@ _OFFSET_D  = 0x1B4
 
 _OFFSETS = [_OFFSET_A, _OFFSET_B, _OFFSET_C, _OFFSET_D]
 
+import builtins
+
+if not hasattr(builtins, "N_"):
+    builtins.__dict__["N_"] = lambda s: s
+
 # PTY codes (North America RBDS — broadly compatible with European RDS)
 _PTY_NAMES = [
-    "", "News", "Information", "Sports", "Talk", "Rock",
-    "Classic Rock", "Adult Hits", "Soft Rock", "Top 40", "Country",
-    "Oldies", "Soft", "Nostalgia", "Jazz", "Classical",
-    "R&B", "Soft R&B", "Language", "Religious Music", "Religious Talk",
-    "Personality", "Public", "College", "Spanish Talk", "Spanish Music",
-    "Hip Hop", "", "", "Weather", "Test", "Emergency",
+    "", N_("News"), N_("Information"), N_("Sports"), N_("Talk"), N_("Rock"),
+    N_("Classic Rock"), N_("Adult Hits"), N_("Soft Rock"), N_("Top 40"), N_("Country"),
+    N_("Oldies"), N_("Soft"), N_("Nostalgia"), N_("Jazz"), N_("Classical"),
+    N_("R&B"), N_("Soft R&B"), N_("Language"), N_("Religious Music"), N_("Religious Talk"),
+    N_("Personality"), N_("Public"), N_("College"), N_("Spanish Talk"), N_("Spanish Music"),
+    N_("Hip Hop"), "", "", N_("Weather"), N_("Test"), N_("Emergency"),
 ]
 
 
@@ -148,6 +153,7 @@ class RDSDecoder:
         _RDS_INTERNAL_RATE = 19_000
         self._decim_factor = max(1, baseband_rate // _RDS_INTERNAL_RATE)
         self._internal_rate = baseband_rate / self._decim_factor
+        self._decim_offset: int = 0
 
         # --- Symbol timing recovery ---
         self._samples_per_symbol = self._internal_rate / 1187.5
@@ -201,6 +207,7 @@ class RDSDecoder:
         self._pilot_freq_est = 19_000.0
         self._rds_lpf_zi = sp_signal.sosfilt_zi(self._rds_lpf) * 0.0
         self._rds_lpf_zi_q = sp_signal.sosfilt_zi(self._rds_lpf) * 0.0
+        self._decim_offset = 0
         self._sample_buf = np.zeros(0, dtype=np.complex128)
         self._mm_pos = 1.0
         self._prev_sample = 0j
@@ -253,10 +260,16 @@ class RDSDecoder:
             self._rds_lpf, bb.imag, zi=self._rds_lpf_zi_q,
         )
 
-        # 5. Decimate to ~20 kHz
+        # 5. Phase-continuous decimation to ~20 kHz
         if self._decim_factor > 1:
-            bb_i = bb_i[::self._decim_factor]
-            bb_q = bb_q[::self._decim_factor]
+            bb_i_dec = bb_i[self._decim_offset :: self._decim_factor]
+            bb_q_dec = bb_q[self._decim_offset :: self._decim_factor]
+            self._decim_offset = (
+                self._decim_offset + len(bb_i_dec) * self._decim_factor
+            ) - len(bb_i)
+            bb_i, bb_q = bb_i_dec, bb_q_dec
+        if len(bb_i) == 0:
+            return
         demod = (bb_i + 1j * bb_q).astype(np.complex128)
 
         # 6. AGC: normalise to ~unit RMS so M&M error scale is consistent

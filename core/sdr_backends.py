@@ -136,12 +136,14 @@ class PyRtlSdrBackend(SDRBackend):
         self._dev_handle = None  # raw C void* for thread-safe calls
         self._capture_alive: bool = False
         self._device_lost: bool = False  # set when the USB device disappears
+        self._last_ppm: int = 0
 
     def open(self, device_index: int, config: dict) -> bool:
         try:
             self._rtl = _RtlSdrBase(device_index)
             self._dev_handle = self._rtl.dev_p
             self._device_lost = False
+            self._last_ppm = 0
             # Take ownership of the device lifecycle: pyrtlsdr calls
             # self.close() -> rtlsdr_close() from INSIDE read_bytes_async
             # whenever rtlsdr_read_async returns < 0 (every cancel on
@@ -168,6 +170,7 @@ class PyRtlSdrBackend(SDRBackend):
         if ppm != 0:
             try:
                 self._rtl.freq_correction = ppm
+                self._last_ppm = int(ppm)
             except Exception as exc:   # noqa: BLE001
                 logger.warning("set ppm failed: %s", exc)
         try:
@@ -281,9 +284,14 @@ class PyRtlSdrBackend(SDRBackend):
                 logger.warning("set_gain failed: %s", exc)
 
     def set_ppm(self, ppm: int) -> None:
-        if self._dev_handle is not None and ppm != 0:
+        if self._dev_handle is not None:
+            if ppm == getattr(self, "_last_ppm", 0):
+                return
             try:
-                _librtlsdr.rtlsdr_set_freq_correction(self._dev_handle, ppm)
+                res = _librtlsdr.rtlsdr_set_freq_correction(self._dev_handle, int(ppm))
+                # librtlsdr returns -2 when the requested PPM already matches hardware.
+                if res in (0, -2):
+                    self._last_ppm = int(ppm)
             except Exception as exc:   # noqa: BLE001
                 logger.warning("set_ppm failed: %s", exc)
 
@@ -370,60 +378,37 @@ class PyRtlSdrBackend(SDRBackend):
     # -- Internal --
 
     def _register_extra_prototypes(self) -> None:
+        """Ensure ctypes argtypes/restype are registered on raw librtlsdr C calls.
+
+        NOTE: In ctypes every _FuncPtr always has an ``argtypes`` attribute
+        (defaulting to ``None``), so we must test ``fn.argtypes is None`` rather
+        than ``hasattr(fn, "argtypes")`` — otherwise 64-bit ``void*`` device
+        handles get truncated to 32-bit C ``int`` and cause access violations.
+        """
         lib = _librtlsdr
-        try:
-            if not hasattr(lib.rtlsdr_set_offset_tuning, "argtypes"):
-                lib.rtlsdr_set_offset_tuning.argtypes = [ctypes.c_void_p, ctypes.c_int]
-                lib.rtlsdr_set_offset_tuning.restype = ctypes.c_int
-        except Exception:   # noqa: BLE001
-            pass
-        try:
-            if not hasattr(lib.rtlsdr_set_tuner_bandwidth, "argtypes"):
-                lib.rtlsdr_set_tuner_bandwidth.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-                lib.rtlsdr_set_tuner_bandwidth.restype = ctypes.c_int
-        except Exception:   # noqa: BLE001
-            pass
-        try:
-            if not hasattr(lib.rtlsdr_reset_buffer, "argtypes"):
-                lib.rtlsdr_reset_buffer.argtypes = [ctypes.c_void_p]
-                lib.rtlsdr_reset_buffer.restype = ctypes.c_int
-        except Exception:   # noqa: BLE001
-            pass
-        try:
-            if not hasattr(lib.rtlsdr_cancel_async, "argtypes"):
-                lib.rtlsdr_cancel_async.argtypes = [ctypes.c_void_p]
-                lib.rtlsdr_cancel_async.restype = ctypes.c_int
-        except Exception:   # noqa: BLE001
-            pass
-        try:
-            if not hasattr(lib.rtlsdr_set_bias_tee, "argtypes"):
-                lib.rtlsdr_set_bias_tee.argtypes = [ctypes.c_void_p, ctypes.c_int]
-                lib.rtlsdr_set_bias_tee.restype = ctypes.c_int
-        except Exception:   # noqa: BLE001
-            pass
-        try:
-            if not hasattr(lib.rtlsdr_set_direct_sampling, "argtypes"):
-                lib.rtlsdr_set_direct_sampling.argtypes = [ctypes.c_void_p, ctypes.c_int]
-                lib.rtlsdr_set_direct_sampling.restype = ctypes.c_int
-        except Exception:   # noqa: BLE001
-            pass
-        try:
-            fn = getattr(lib, "rtlsdr_set_dithering", None)
-            if fn is not None and not hasattr(fn, "argtypes"):
-                fn.argtypes = [ctypes.c_void_p, ctypes.c_int]
-                fn.restype = ctypes.c_int
-        except Exception:   # noqa: BLE001
-            pass
-        try:
-            fn = getattr(lib, "rtlsdr_set_and_get_tuner_bandwidth", None)
-            if fn is not None and not hasattr(fn, "argtypes"):
-                fn.argtypes = [
-                    ctypes.c_void_p, ctypes.c_uint32,
-                    ctypes.POINTER(ctypes.c_uint32), ctypes.c_int,
-                ]
-                fn.restype = ctypes.c_int
-        except Exception:   # noqa: BLE001
-            pass
+        prototypes = (
+            ("rtlsdr_set_offset_tuning", [ctypes.c_void_p, ctypes.c_int], ctypes.c_int),
+            ("rtlsdr_set_tuner_bandwidth", [ctypes.c_void_p, ctypes.c_uint32], ctypes.c_int),
+            ("rtlsdr_reset_buffer", [ctypes.c_void_p], ctypes.c_int),
+            ("rtlsdr_cancel_async", [ctypes.c_void_p], ctypes.c_int),
+            ("rtlsdr_set_bias_tee", [ctypes.c_void_p, ctypes.c_int], ctypes.c_int),
+            ("rtlsdr_set_bias_tee_gpio", [ctypes.c_void_p, ctypes.c_int, ctypes.c_int], ctypes.c_int),
+            ("rtlsdr_set_direct_sampling", [ctypes.c_void_p, ctypes.c_int], ctypes.c_int),
+            ("rtlsdr_set_dithering", [ctypes.c_void_p, ctypes.c_int], ctypes.c_int),
+            ("rtlsdr_set_and_get_tuner_bandwidth", [
+                ctypes.c_void_p, ctypes.c_uint32,
+                ctypes.POINTER(ctypes.c_uint32), ctypes.c_int,
+            ], ctypes.c_int),
+            ("rtlsdr_close", [ctypes.c_void_p], ctypes.c_int),
+        )
+        for name, argtypes, restype in prototypes:
+            try:
+                fn = getattr(lib, name, None)
+                if fn is not None and fn.argtypes is None:
+                    fn.argtypes = argtypes
+                    fn.restype = restype
+            except Exception:   # noqa: BLE001
+                pass
 
 
 # ---------------------------------------------------------------------------
@@ -451,6 +436,7 @@ class SoapyBackend(SDRBackend):
         self._soapy = None
 
     def stream_loop(self, chunk_size, running, on_samples, on_error):
+        stream = None
         try:
             stream = self._soapy.setupStream(_SOAPY_SDR_RX, _SOAPY_SDR_CF32)
             self._soapy.activateStream(stream)
@@ -459,13 +445,18 @@ class SoapyBackend(SDRBackend):
                 sr = self._soapy.readStream(stream, [buf], chunk_size, timeoutUs=100_000)
                 if sr.ret > 0 and on_samples is not None:
                     on_samples(buf[: sr.ret].copy())
-            self._soapy.deactivateStream(stream)
-            self._soapy.closeStream(stream)
         except Exception as exc:   # noqa: BLE001
             if running():
                 logger.error("SoapySDR stream error: %s", exc)
                 if on_error:
                     on_error(f"Stream error: {exc}")
+        finally:
+            if stream is not None and self._soapy is not None:
+                try:
+                    self._soapy.deactivateStream(stream)
+                    self._soapy.closeStream(stream)
+                except Exception:   # noqa: BLE001
+                    pass
 
     def set_frequency(self, freq_hz: int) -> None:
         if self._soapy is not None:
@@ -530,8 +521,10 @@ class RtlTcpBackend(SDRBackend):
         self._cmd_lock = threading.Lock()
         self._tuner_type: int = 0
         self._gain_count: int = 0
+        self._last_ppm: int = 0
 
     def open(self, device_index: int, config: dict) -> bool:
+        sock: Optional[socket.socket] = None
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             sock.settimeout(5.0)
@@ -559,10 +552,11 @@ class RtlTcpBackend(SDRBackend):
             self._sock = sock
         except Exception as exc:  # noqa: BLE001
             logger.error("rtl_tcp connect failed: %s", exc)
-            try:
-                sock.close()
-            except Exception:  # noqa: BLE001
-                pass
+            if sock is not None:
+                try:
+                    sock.close()
+                except Exception:  # noqa: BLE001
+                    pass
             return False
 
         # Send initial configuration commands
@@ -582,7 +576,8 @@ class RtlTcpBackend(SDRBackend):
             self._send_cmd(_CMD_SET_GAIN_MODE, 1)
             self._send_cmd(_CMD_SET_GAIN, int(gain * 10))
         if ppm != 0:
-            self._send_cmd(_CMD_SET_FREQ_CORRECTION, ppm)
+            if self._send_cmd(_CMD_SET_FREQ_CORRECTION, int(ppm)):
+                self._last_ppm = int(ppm)
         self._send_cmd(_CMD_SET_OFFSET_TUNING, int(config.get("offset_tuning", False)))
         bw = config.get("tuner_bandwidth", 0)
         if bw:
@@ -593,21 +588,24 @@ class RtlTcpBackend(SDRBackend):
         return True
 
     def close(self) -> None:
-        if self._sock is not None:
-            try:
-                self._sock.shutdown(socket.SHUT_RDWR)
-            except Exception:  # noqa: BLE001
-                pass
-            try:
-                self._sock.close()
-            except Exception:  # noqa: BLE001
-                pass
+        with self._cmd_lock:
+            sock = self._sock
             self._sock = None
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                sock.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     def stream_loop(self, chunk_size, running, on_samples, on_error):
-        if self._sock is None:
+        sock = self._sock
+        if sock is None:
             return
-        self._sock.settimeout(2.0)
+        sock.settimeout(2.0)
         # Each complex sample = 2 bytes (uint8 I + uint8 Q)
         byte_count = chunk_size * 2
         buf = bytearray(byte_count)
@@ -620,7 +618,7 @@ class RtlTcpBackend(SDRBackend):
                     if not running():
                         return
                     try:
-                        n = self._sock.recv_into(view[received:], byte_count - received)
+                        n = sock.recv_into(view[received:], byte_count - received)
                     except socket.timeout:
                         continue
                     if n == 0:
@@ -645,16 +643,18 @@ class RtlTcpBackend(SDRBackend):
 
     # -- Command sending --
 
-    def _send_cmd(self, opcode: int, param: int) -> None:
+    def _send_cmd(self, opcode: int, param: int) -> bool:
         """Send a 5-byte command to the rtl_tcp server (thread-safe)."""
-        if self._sock is None:
-            return
         data = struct.pack(">BI", opcode, param & 0xFFFFFFFF)
         with self._cmd_lock:
+            if self._sock is None:
+                return False
             try:
                 self._sock.sendall(data)
+                return True
             except Exception as exc:  # noqa: BLE001
                 logger.warning("rtl_tcp send_cmd(0x%02x) failed: %s", opcode, exc)
+                return False
 
     # -- Live setters --
 
@@ -668,8 +668,9 @@ class RtlTcpBackend(SDRBackend):
         self._send_cmd(_CMD_SET_GAIN, int(gain_db * 10))
 
     def set_ppm(self, ppm: int) -> None:
-        if ppm != 0:
-            self._send_cmd(_CMD_SET_FREQ_CORRECTION, ppm)
+        if int(ppm) != self._last_ppm:
+            if self._send_cmd(_CMD_SET_FREQ_CORRECTION, int(ppm)):
+                self._last_ppm = int(ppm)
 
     def set_agc_mode(self, on: bool, gain_db: float = 30.0) -> None:
         self._send_cmd(_CMD_SET_AGC_MODE, int(on))

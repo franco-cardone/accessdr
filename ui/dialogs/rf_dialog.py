@@ -53,7 +53,7 @@ class RFDialog(wx.Dialog):
             title=_("RF Settings"),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
-        self.SetName("RF Settings")
+        self.SetName(_("RF Settings"))
         self._settings = settings
         self._valid_gains = valid_gains or []
         self._build_ui()
@@ -81,12 +81,12 @@ class RFDialog(wx.Dialog):
             self._remote_labels.append(f"{name} ({host}:{port})")
         all_labels = self._local_labels + self._remote_labels
         grid.Add(wx.StaticText(panel, label=_("SDR Device:")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self._device_choice = wx.Choice(panel, choices=all_labels, name="SDR Device")
+        self._device_choice = wx.Choice(panel, choices=all_labels, name=_("SDR Device"))
         active = self._settings.rtl_tcp_active
         if 0 <= active < len(self._remote_labels):
             self._device_choice.SetSelection(self._local_count + active)
         else:
-            idx = min(self._settings.device_index, self._local_count - 1)
+            idx = max(0, min(self._settings.device_index, self._local_count - 1))
             self._device_choice.SetSelection(idx)
         grid.Add(self._device_choice, 1, wx.EXPAND)
 
@@ -94,7 +94,7 @@ class RFDialog(wx.Dialog):
         grid.Add(wx.StaticText(panel, label=_("RF Gain (dB):")), 0, wx.ALIGN_CENTER_VERTICAL)
         if self._valid_gains:
             gain_labels = [f"{g:.1f} dB" for g in self._valid_gains]
-            self._gain_choice = wx.Choice(panel, choices=gain_labels, name="RF Gain")
+            self._gain_choice = wx.Choice(panel, choices=gain_labels, name=_("RF Gain"))
             best = min(range(len(self._valid_gains)),
                        key=lambda i: abs(self._valid_gains[i] - self._settings.gain))
             self._gain_choice.SetSelection(best)
@@ -104,13 +104,14 @@ class RFDialog(wx.Dialog):
         else:
             gain_panel = wx.Panel(panel)
             gain_row = wx.BoxSizer(wx.HORIZONTAL)
+            gain_val = max(0, min(50, round(self._settings.gain)))
             self._gain_slider = wx.Slider(
-                gain_panel, value=int(self._settings.gain),
+                gain_panel, value=gain_val,
                 minValue=0, maxValue=50,
                 style=wx.SL_HORIZONTAL,
-                name="RF Gain slider",
+                name=_("RF Gain slider"),
             )
-            self._gain_label = wx.StaticText(gain_panel, label=f"{self._settings.gain:.0f} dB")
+            self._gain_label = wx.StaticText(gain_panel, label=f"{gain_val} dB")
             gain_row.Add(self._gain_slider, 1, wx.EXPAND)
             gain_row.Add(self._gain_label, 0, wx.LEFT | wx.ALIGN_CENTER_VERTICAL, 6)
             gain_panel.SetSizer(gain_row)
@@ -119,7 +120,7 @@ class RFDialog(wx.Dialog):
             self._gain_choice = None
 
         grid.Add(wx.StaticText(panel, label=""), 0)
-        self._agc_cb = wx.CheckBox(panel, label=_("RTL AGC"), name="RTL AGC")
+        self._agc_cb = wx.CheckBox(panel, label=_("RTL AGC"), name=_("RTL AGC"))
         self._agc_cb.SetValue(self._settings.agc_mode)
         self._agc_cb.Bind(wx.EVT_CHECKBOX, self._on_agc_toggle)
         grid.Add(self._agc_cb, 1, wx.EXPAND)
@@ -130,7 +131,7 @@ class RFDialog(wx.Dialog):
         # --- Sampling ---
         rate_labels = [f"{r // 1000} kHz" for r in SAMPLE_RATES]
         grid.Add(wx.StaticText(panel, label=_("Sample Rate:")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self._rate_choice = wx.Choice(panel, choices=rate_labels, name="Sample Rate")
+        self._rate_choice = wx.Choice(panel, choices=rate_labels, name=_("Sample Rate"))
         try:
             rate_idx = SAMPLE_RATES.index(self._settings.sample_rate)
         except ValueError:
@@ -139,7 +140,7 @@ class RFDialog(wx.Dialog):
         grid.Add(self._rate_choice, 1, wx.EXPAND)
 
         grid.Add(wx.StaticText(panel, label=_("IQ Buffer Size:")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self._buf_choice = wx.Choice(panel, choices=BUFFER_LABELS, name="IQ Buffer Size")
+        self._buf_choice = wx.Choice(panel, choices=BUFFER_LABELS, name=_("IQ Buffer Size"))
         try:
             buf_idx = BUFFER_SIZES.index(self._settings.sdr_buffer_size)
         except ValueError:
@@ -149,7 +150,7 @@ class RFDialog(wx.Dialog):
 
         bw_labels = [_(lbl) if lbl == N_("Auto") else lbl for _bw, lbl in IF_BW_OPTIONS]
         grid.Add(wx.StaticText(panel, label=_("IF Bandwidth:")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self._ifbw_choice = wx.Choice(panel, choices=bw_labels, name="IF Bandwidth")
+        self._ifbw_choice = wx.Choice(panel, choices=bw_labels, name=_("IF Bandwidth"))
         bw_idx = 0
         for i, (bw, _lbl) in enumerate(IF_BW_OPTIONS):
             if bw == self._settings.tuner_bandwidth:
@@ -162,7 +163,7 @@ class RFDialog(wx.Dialog):
         self._ds_choice = wx.Choice(
             panel,
             choices=[_(lbl) for _mode, lbl in DIRECT_SAMPLING_OPTIONS],
-            name="Direct Sampling",
+            name=_("Direct Sampling"),
         )
         ds_idx = 0
         for i, (mode, _lbl) in enumerate(DIRECT_SAMPLING_OPTIONS):
@@ -179,7 +180,7 @@ class RFDialog(wx.Dialog):
         self._upconv_spin = wx.SpinCtrl(
             panel, min=0, max=300,
             value=str(self._settings.upconverter_offset // 1_000_000),
-            name="Upconverter LO",
+            name=_("Upconverter LO"),
         )
         grid.Add(self._upconv_spin, 1, wx.EXPAND)
 
@@ -187,14 +188,14 @@ class RFDialog(wx.Dialog):
         grid.Add(wx.StaticText(panel, label=_("PPM Correction:")), 0, wx.ALIGN_CENTER_VERTICAL)
         self._ppm_spin = wx.SpinCtrl(
             panel, value=str(self._settings.ppm),
-            min=-150, max=150, name="PPM Correction"
+            min=-150, max=150, name=_("PPM Correction")
         )
         grid.Add(self._ppm_spin, 1, wx.EXPAND)
 
         grid.Add(wx.StaticText(panel, label=""), 0)
         self._offset_cb = wx.CheckBox(
             panel, label=_("Offset Tuning (remove DC spike)"),
-            name="Offset Tuning",
+            name=_("Offset Tuning"),
         )
         self._offset_cb.SetValue(self._settings.offset_tuning)
         grid.Add(self._offset_cb, 1, wx.EXPAND)
@@ -202,7 +203,7 @@ class RFDialog(wx.Dialog):
         grid.Add(wx.StaticText(panel, label=""), 0)
         self._dither_cb = wx.CheckBox(
             panel, label=_("Disable tuner dithering (cleaner CW/SSB/digital)"),
-            name="Disable tuner dithering",
+            name=_("Disable tuner dithering"),
         )
         self._dither_cb.SetValue(not self._settings.tuner_dithering)
         grid.Add(self._dither_cb, 1, wx.EXPAND)
@@ -210,7 +211,7 @@ class RFDialog(wx.Dialog):
         grid.Add(wx.StaticText(panel, label=""), 0)
         self._bias_tee_cb = wx.CheckBox(
             panel, label=_("Bias Tee (powers antenna via coax)"),
-            name="Bias Tee",
+            name=_("Bias Tee"),
         )
         self._bias_tee_cb.SetValue(self._settings.bias_tee)
         self._bias_tee_cb.Bind(wx.EVT_CHECKBOX, self._on_bias_tee_toggle)
@@ -222,14 +223,14 @@ class RFDialog(wx.Dialog):
         grid.Add(wx.StaticText(panel, label=_("Bias Tee GPIO pin:")), 0, wx.ALIGN_CENTER_VERTICAL)
         self._bias_gpio_spin = wx.SpinCtrl(
             panel, min=0, max=7, value=str(self._settings.bias_tee_gpio),
-            name="Bias Tee GPIO pin",
+            name=_("Bias Tee GPIO pin"),
         )
         grid.Add(self._bias_gpio_spin, 1, wx.EXPAND)
 
         # --- Processing ---
         grid.Add(wx.StaticText(panel, label=""), 0)
         self._nb_cb = wx.CheckBox(
-            panel, label=_("Noise Blanker"), name="Noise Blanker",
+            panel, label=_("Noise Blanker"), name=_("Noise Blanker"),
         )
         self._nb_cb.SetValue(self._settings.noise_blanker_enabled)
         grid.Add(self._nb_cb, 1, wx.EXPAND)
@@ -241,7 +242,7 @@ class RFDialog(wx.Dialog):
             panel,
             value=f"{self._settings.noise_blanker_threshold:.1f}",
             min=1.0, max=50.0, inc=1.0,
-            name="Noise Blanker Threshold",
+            name=_("Noise Blanker Threshold"),
         )
         self._nb_thresh.SetDigits(1)
         grid.Add(self._nb_thresh, 1, wx.EXPAND)

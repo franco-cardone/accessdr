@@ -74,15 +74,32 @@ class RadioController:
 
         Returns True on success, False if SDR couldn't be opened.
         """
-        if not self._sdr.open():
+        # Sync initial hardware config before open() so the backend starts
+        # with the user's real settings on the first pass (avoids redundant
+        # commands on rtl_tcp and honours device_index).
+        s = self._settings
+        self._sdr.chunk_size = s.sdr_buffer_size
+        self._sdr.direct_sampling = s.direct_sampling
+        self._sdr.centre_freq = self._hw_freq(s.frequency)
+        self._sdr.sample_rate = s.sample_rate
+        self._sdr.gain = s.gain
+        self._sdr.ppm = s.ppm
+        self._sdr.agc_mode = s.agc_mode
+        self._sdr.offset_tuning = s.offset_tuning
+        self._sdr.tuner_bandwidth = s.tuner_bandwidth
+        self._sdr.tuner_dithering = s.tuner_dithering
+        self._sdr.bias_tee = s.bias_tee
+        self._sdr.bias_tee_gpio = s.bias_tee_gpio
+
+        if not self._sdr.open(s.device_index):
             return False
 
         self._audio.audio_underruns = 0
         self._audio.audio_overruns = 0
-        self._noise_blanker.threshold = self._settings.noise_blanker_threshold
-        self._noise_blanker.enabled = self._settings.noise_blanker_enabled
+        self._noise_blanker.threshold = s.noise_blanker_threshold
+        self._noise_blanker.enabled = s.noise_blanker_enabled
 
-        mode = self._settings.mode
+        mode = s.mode
         wfm_kw = self.wfm_kwargs() if mode == "WFM" else {}
         nfm_kw = self.nfm_kwargs() if mode == "NFM" else {}
         # Wire auto squelch callbacks into pipeline callbacks
@@ -92,7 +109,7 @@ class RadioController:
             lambda db: setattr(self._audio, "auto_squelch_threshold", db))
 
         self._pipeline = DSPPipeline(
-            sample_rate=self._settings.sample_rate,
+            sample_rate=s.sample_rate,
             chunk_size=self._sdr.chunk_size,
             mode=mode,
             noise_blanker=self._noise_blanker,
@@ -100,33 +117,30 @@ class RadioController:
             signal_db_setter=lambda db: setattr(self._audio, "signal_db", db),
             audio_underruns_getter=lambda: self._audio.audio_underruns,
             audio_overruns_getter=lambda: self._audio.audio_overruns,
-            fft_size=self._settings.fft_size,
+            fft_size=s.fft_size,
             wfm_kwargs=wfm_kw,
             nfm_kwargs=nfm_kw,
             callbacks=callbacks,
         )
 
         # Sync squelch state
-        self._audio.squelch_enabled = self._settings.squelch_enabled
+        self._audio.squelch_enabled = s.squelch_enabled
         self._audio.current_mode = mode
-        self._pipeline.set_squelch_sensitivity(self._settings.squelch_sensitivity)
+        self._pipeline.set_squelch_sensitivity(s.squelch_sensitivity)
 
         # Configure SDR hardware. Direct sampling first: it changes the
         # signal path, so the frequency below must be set in the right mode.
-        self._sdr.set_direct_sampling(self._settings.direct_sampling)
-        self._sdr.set_frequency(self._hw_freq(self._settings.frequency))
-        self._sdr.set_sample_rate(self._settings.sample_rate)
-        self._sdr.set_gain(self._settings.gain)
-        self._sdr.set_ppm(self._settings.ppm)
-        self._sdr.set_agc_mode(self._settings.agc_mode)
-        self._sdr.set_offset_tuning(self._settings.offset_tuning)
-        if self._settings.tuner_bandwidth != 0:
-            self._sdr.set_tuner_bandwidth(self._settings.tuner_bandwidth)
-        else:
-            self._sdr.set_tuner_bandwidth(0)  # auto
-        self._sdr.set_dithering(self._settings.tuner_dithering)
-        self._sdr.bias_tee_gpio = self._settings.bias_tee_gpio
-        self._sdr.set_bias_tee(self._settings.bias_tee)
+        self._sdr.set_direct_sampling(s.direct_sampling)
+        self._sdr.set_frequency(self._hw_freq(s.frequency))
+        self._sdr.set_sample_rate(s.sample_rate)
+        self._sdr.set_gain(s.gain)
+        self._sdr.set_ppm(s.ppm)
+        self._sdr.set_agc_mode(s.agc_mode)
+        self._sdr.set_offset_tuning(s.offset_tuning)
+        self._sdr.set_tuner_bandwidth(s.tuner_bandwidth)
+        self._sdr.set_dithering(s.tuner_dithering)
+        self._sdr.bias_tee_gpio = s.bias_tee_gpio
+        self._sdr.set_bias_tee(s.bias_tee)
 
         self._sdr.on_samples = self._pipeline.process
         self._sdr.start()
@@ -183,12 +197,13 @@ class RadioController:
     def apply_rf_settings(self) -> bool:
         """Apply RF settings to SDR hardware.
 
-        Returns True if a full restart is required (buffer size or direct
-        sampling changed — both alter the capture/signal path).
+        Returns True if a full restart is required (buffer size, sample rate,
+        or direct sampling changed — each alters the capture/DSP pipeline).
         """
         s = self._settings
         need_restart = self._running and (
             self._sdr.chunk_size != s.sdr_buffer_size
+            or self._sdr.sample_rate != s.sample_rate
             or self._sdr.direct_sampling != s.direct_sampling
         )
         self._sdr.chunk_size = s.sdr_buffer_size
@@ -225,6 +240,7 @@ class RadioController:
         """Build WFM demodulator kwargs from current settings."""
         return dict(
             deemphasis=self._settings.wfm_deemphasis,
+            region=getattr(self._settings, "region", "auto"),
             stereo_mode=self._settings.wfm_stereo_mode,
             hiblend_enabled=self._settings.wfm_hiblend_enabled,
             rds_enabled=self._settings.wfm_rds_enabled,

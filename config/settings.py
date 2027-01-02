@@ -57,8 +57,10 @@ class Settings:
     speech_peak_count: int = 3
     auto_announce_threshold: float = -60.0  # dBm
 
-    # i18n — empty string means system default
+    # i18n & radio region — empty language / "auto" region mean system default
     language: str = ""
+    region: str = "auto"
+    applied_region: str = ""        # region whose built-in band plan is currently loaded
 
     # Automatic updates
     auto_check_updates: bool = True         # check GitHub releases on startup
@@ -101,8 +103,9 @@ class Settings:
     rtl_tcp_servers: list = field(default_factory=list)
     rtl_tcp_active: int = -1             # index into servers, -1 = local
 
-    # Step
+    # Step & frequency display unit ("auto" | "hz" | "khz" | "mhz" | "ghz")
     step: int = 1_000               # Hz
+    freq_unit: str = "auto"
 
     # ------------------------------------------------------------------
     # Helpers
@@ -119,14 +122,28 @@ class Settings:
     # ------------------------------------------------------------------
 
     def save(self, path: str = SETTINGS_FILE) -> None:
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(asdict(self), fh, indent=2)
+        import tempfile
+        parent = os.path.dirname(os.path.abspath(path))
+        os.makedirs(parent, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix=".accessdr_", suffix=".tmp", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(asdict(self), fh, indent=2)
+            os.replace(tmp_path, path)
+        except Exception:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            raise
 
     @classmethod
     def load(cls, path: str = SETTINGS_FILE) -> "Settings":
         try:
             with open(path, "r", encoding="utf-8") as fh:
                 data = json.load(fh)
+            if not isinstance(data, dict):
+                raise TypeError("settings JSON root must be an object")
             # Migrate old single-server fields → server list
             if "rtl_tcp_host" in data and "rtl_tcp_servers" not in data:
                 host = data.pop("rtl_tcp_host", "")
@@ -148,6 +165,6 @@ class Settings:
             return cls(**filtered)
         except FileNotFoundError:
             return cls()
-        except (json.JSONDecodeError, TypeError) as exc:
+        except (json.JSONDecodeError, TypeError, AttributeError) as exc:
             print(f"[settings] Could not load {path}: {exc}")
             return cls()

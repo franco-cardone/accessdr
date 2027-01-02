@@ -27,6 +27,7 @@ class SpectrumController:
         self._settings = settings
         self._panel = spectrum_panel
         self._zoom_level: int = 0
+        self.on_zoom_changed = None
 
     # ------------------------------------------------------------------
     # Zoom level
@@ -59,6 +60,8 @@ class SpectrumController:
         self._zoom_level += 1
         self._announce_zoom()
         self._panel.set_zoom(self._zoom_level)
+        if self.on_zoom_changed is not None:
+            self.on_zoom_changed()
 
     def zoom_out(self) -> None:
         if self._zoom_level <= 0:
@@ -67,6 +70,8 @@ class SpectrumController:
         self._zoom_level -= 1
         self._announce_zoom()
         self._panel.set_zoom(self._zoom_level)
+        if self.on_zoom_changed is not None:
+            self.on_zoom_changed()
 
     def zoom_reset(self) -> None:
         if self._zoom_level == 0:
@@ -75,6 +80,8 @@ class SpectrumController:
         self._zoom_level = 0
         self._announce_zoom()
         self._panel.set_zoom(self._zoom_level)
+        if self.on_zoom_changed is not None:
+            self.on_zoom_changed()
 
     # ------------------------------------------------------------------
     # Speech announcements
@@ -124,5 +131,5 @@ class SpectrumController:
         if not peaks:
             speech.output(_("No peaks detected."))
             return
-        parts = [f"{fmt_freq(int(f))} {db:.0f} dBm" for f, db in peaks]
+        parts = [f"{fmt_freq(int(f))} {db:.0f} dBFS" for f, db in peaks]
         speech.output(_("Peaks: ") + ", ".join(parts))

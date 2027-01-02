@@ -31,11 +31,11 @@ def bundle_dir() -> str:
 def help_dir() -> str:
     """Return the directory containing bundled HTML help files.
 
-    Frozen: ``<exe_dir>/help/``  (PyInstaller datas target).
+    Frozen: ``<bundle_dir>/help/`` (PyInstaller 6 ``_internal/help`` via ``sys._MEIPASS``).
     Dev:    ``<project_root>/build/help/``.
     """
     if is_frozen():
-        return os.path.join(os.path.dirname(sys.executable), "help")
+        return os.path.join(bundle_dir(), "help")
     return os.path.join(
         os.path.abspath(os.path.join(os.path.dirname(__file__), "..")),
         "build", "help",

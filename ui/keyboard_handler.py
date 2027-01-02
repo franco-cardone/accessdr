@@ -17,6 +17,8 @@ import wx
 ANNOUNCE_LO = "announce_lo"
 ANNOUNCE_LISTEN = "announce_listen"
 CYCLE_STEP = "cycle_step"
+CYCLE_STEP_BACK = "cycle_step_back"
+CYCLE_FREQ_UNIT = "cycle_freq_unit"
 FREQ_UP = "freq_up"
 FREQ_DOWN = "freq_down"
 FREQ_UP_FAST = "freq_up_fast"
@@ -84,6 +86,7 @@ OPEN_BANDS_DIALOG = "open_bands_dialog"
 OPEN_AUDIO_DIALOG = "open_audio_dialog"
 OPEN_RTL_TCP_DIALOG = "open_rtl_tcp_dialog"
 OPEN_RECORDING_DIALOG = "open_recording_dialog"
+OPEN_GENERAL_DIALOG = "open_general_dialog"
 OPEN_USER_GUIDE = "open_user_guide"
 
 # --- Window ---
@@ -112,7 +115,8 @@ GLOBAL_ACTIONS = frozenset({
     PAGE_NAV_UP, PAGE_NAV_DOWN,
     OPEN_RF_DIALOG, OPEN_SPECTRUM_DIALOG, OPEN_SCANNER_DIALOG,
     OPEN_CHANNELS_DIALOG, OPEN_BANDS_DIALOG, OPEN_AUDIO_DIALOG,
-    OPEN_RTL_TCP_DIALOG, OPEN_RECORDING_DIALOG, OPEN_USER_GUIDE,
+    OPEN_RTL_TCP_DIALOG, OPEN_RECORDING_DIALOG, OPEN_GENERAL_DIALOG,
+    OPEN_USER_GUIDE,
     OPEN_FREQ_DIALOG, OPEN_DEMOD_FREQ_DIALOG,
 })
 
@@ -122,7 +126,8 @@ VFO_ACTIONS = frozenset({
     SNAPSHOT, TOGGLE_SWEEP,
     CURSOR_LEFT, CURSOR_RIGHT, CURSOR_CTRL_LEFT, CURSOR_CTRL_RIGHT,
     RESET_CURSOR, SPEAK_CURSOR, TUNE_TO_CURSOR, TOGGLE_DEMOD_FOLLOWS,
-    FREQ_UP, FREQ_DOWN, FREQ_UP_FAST, FREQ_DOWN_FAST, CYCLE_STEP,
+    FREQ_UP, FREQ_DOWN, FREQ_UP_FAST, FREQ_DOWN_FAST,
+    CYCLE_STEP, CYCLE_STEP_BACK, CYCLE_FREQ_UNIT,
     MODE_SELECT_START, SCENE_PREV, SCENE_NEXT,
     ANNOUNCE_LO, ANNOUNCE_LISTEN,
 })
@@ -151,6 +156,8 @@ def _build_keymap() -> dict[tuple[int, int], str]:
         (ord("Q"), NONE):            ANNOUNCE_LO,
         (ord("O"), NONE):            ANNOUNCE_LISTEN,
         (ord("S"), NONE):            CYCLE_STEP,
+        (ord("S"), S):               CYCLE_STEP_BACK,
+        (ord("U"), NONE):            CYCLE_FREQ_UNIT,
         (wx.WXK_UP, NONE):          FREQ_UP,
         (wx.WXK_DOWN, NONE):        FREQ_DOWN,
         (wx.WXK_UP, S):             FREQ_UP_FAST,
@@ -170,11 +177,13 @@ def _build_keymap() -> dict[tuple[int, int], str]:
         (ord("["), NONE):            SCENE_PREV,
         (ord("]"), NONE):            SCENE_NEXT,
 
-        # Volume / squelch
+        # Volume / squelch / gain
         (wx.WXK_F11, NONE):         VOLUME_UP,
         (wx.WXK_F12, NONE):         VOLUME_DOWN,
         (wx.WXK_F11, S):            GAIN_UP,
         (wx.WXK_F12, S):            GAIN_DOWN,
+        (wx.WXK_F11, M):            SQUELCH_UP,
+        (wx.WXK_F12, M):            SQUELCH_DOWN,
         (ord("A"), M | S):          SQUELCH_TOGGLE,
         (wx.WXK_F4, M):             SQUELCH_TOGGLE,
         (ord("L"), NONE):            SQUELCH_MONITOR,
@@ -217,6 +226,7 @@ def _build_keymap() -> dict[tuple[int, int], str]:
         (ord("D"), M):               OPEN_AUDIO_DIALOG,
         (ord("G"), M):               OPEN_RTL_TCP_DIALOG,
         (ord("E"), M):               OPEN_RECORDING_DIALOG,
+        (ord("L"), M):               OPEN_GENERAL_DIALOG,
         (ord("H"), M):               OPEN_USER_GUIDE,
 
         # Recording

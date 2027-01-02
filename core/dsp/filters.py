@@ -94,15 +94,22 @@ class StatefulDecimator:
     """
 
     def __init__(self, factor: int, input_rate: int, order: int = 8) -> None:
-        self._factor = factor
-        cutoff = input_rate / factor * 0.45  # 90% of output Nyquist
-        self._sos = signal.butter(order, cutoff, btype="low", fs=input_rate, output="sos")
-        self._zi_i = signal.sosfilt_zi(self._sos) * 0.0
-        self._zi_q = signal.sosfilt_zi(self._sos) * 0.0
+        self._factor = max(1, int(factor))
         self._offset = 0  # downsample phase tracking
+        if self._factor > 1:
+            cutoff = input_rate / self._factor * 0.45  # 90% of output Nyquist
+            self._sos = signal.butter(order, cutoff, btype="low", fs=input_rate, output="sos")
+            self._zi_i = signal.sosfilt_zi(self._sos) * 0.0
+            self._zi_q = signal.sosfilt_zi(self._sos) * 0.0
+        else:
+            self._sos = None
+            self._zi_i = None
+            self._zi_q = None
 
     def process(self, iq: np.ndarray) -> np.ndarray:
         """Decimate complex IQ by the configured factor."""
+        if self._factor <= 1 or self._sos is None:
+            return iq.astype(np.complex64, copy=False)
         i_f, self._zi_i = signal.sosfilt(self._sos, iq.real, zi=self._zi_i)
         q_f, self._zi_q = signal.sosfilt(self._sos, iq.imag, zi=self._zi_q)
         i_out = i_f[self._offset :: self._factor].astype(np.float32)

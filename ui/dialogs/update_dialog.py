@@ -35,7 +35,7 @@ class UpdateDialog(wx.Dialog):
             parent, title=_("Update Available — AccessDR"),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
-        self.SetName("Update Available")
+        self.SetName(_("Update Available"))
         self._info = info
         panel = wx.Panel(self)
         sizer = wx.BoxSizer(wx.VERTICAL)
@@ -62,7 +62,7 @@ class UpdateDialog(wx.Dialog):
         notes = wx.TextCtrl(
             panel, value=info.body or _("(no release notes)"),
             style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_BESTWRAP,
-            name="Release notes",
+            name=_("Release notes"),
         )
         notes.SetMinSize((460, 220))
         sizer.Add(notes, 1, wx.EXPAND | wx.ALL, 8)
@@ -94,7 +94,7 @@ class _DownloadDialog(wx.Dialog):
 
     def __init__(self, parent, info: UpdateInfo) -> None:
         super().__init__(parent, title=_("Downloading Update"), style=wx.CAPTION)
-        self.SetName("Downloading Update")
+        self.SetName(_("Downloading Update"))
         self._info = info
         self._cancelled = False
         self.result_path: str | None = None
@@ -104,10 +104,10 @@ class _DownloadDialog(wx.Dialog):
         sizer = wx.BoxSizer(wx.VERTICAL)
         self._status = wx.StaticText(
             panel, label=_("Downloading {name}…").format(name=info.asset_name),
-            name="Download status",
+            name=_("Download status"),
         )
         sizer.Add(self._status, 0, wx.ALL, 10)
-        self._gauge = wx.Gauge(panel, range=100, size=(360, -1), name="Download progress")
+        self._gauge = wx.Gauge(panel, range=100, size=(360, -1), name=_("Download progress"))
         sizer.Add(self._gauge, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 10)
         cancel = wx.Button(panel, wx.ID_CANCEL, _("Cancel"))
         cancel.Bind(wx.EVT_BUTTON, self._on_cancel)
@@ -137,12 +137,14 @@ class _DownloadDialog(wx.Dialog):
             wx.CallAfter(self._finish, None, str(exc))
 
     def _on_progress(self, done: int, total: int) -> None:
-        pct = int(done * 100 / total) if total else 0
+        pct = max(0, min(100, int(done * 100 / total))) if total else 0
         wx.CallAfter(self._update_ui, pct, done, total)
 
     def _update_ui(self, pct: int, done: int, total: int) -> None:
+        if not self or self.IsBeingDeleted():
+            return
         if total:
-            self._gauge.SetValue(pct)
+            self._gauge.SetValue(max(0, min(100, pct)))
             self._status.SetLabel(_("Downloading… {pct}%").format(pct=pct))
         else:
             self._gauge.Pulse()
@@ -150,6 +152,8 @@ class _DownloadDialog(wx.Dialog):
                 _("Downloading… {kb} KB").format(kb=done // 1024))
 
     def _finish(self, path: str | None, error: str | None) -> None:
+        if not self or self.IsBeingDeleted():
+            return
         self.result_path = path
         self.error = error
         self.EndModal(wx.ID_OK if path else wx.ID_CANCEL)

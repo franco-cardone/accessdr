@@ -54,6 +54,7 @@ class OperatingState:
         self.scene = scene
         self.channel_map = channel_map
         self.channel_index = 0
+        self._active_channel: Optional[Channel] = None
 
     # ------------------------------------------------------------------
     # Mode / context
@@ -69,13 +70,42 @@ class OperatingState:
     def set_channel_map(self, channel_map: Optional[ChannelMap]) -> None:
         self.channel_map = channel_map
         self.channel_index = 0
+        chans = self._channels()
+        self._active_channel = chans[0] if chans else None
+
+    def select_channel(self, channel: Channel) -> None:
+        """Select *channel* in the active map and remember its identity."""
+        chans = self._channels()
+        for i, c in enumerate(chans):
+            if c is channel or c.number == channel.number:
+                self.channel_index = i
+                self._active_channel = c
+                return
+        self._active_channel = channel
+
+    def sync_channel_index(self) -> None:
+        """Re-resolve ``channel_index`` after the active map's channels change."""
+        chans = self._channels()
+        if not chans:
+            self.channel_index = 0
+            self._active_channel = None
+            return
+        if self._active_channel is not None:
+            for i, c in enumerate(chans):
+                if c is self._active_channel:
+                    self.channel_index = i
+                    return
+        self.channel_index = max(0, min(self.channel_index, len(chans) - 1))
+        self._active_channel = chans[self.channel_index]
 
     def current_channel(self) -> Optional[Channel]:
         chans = self._channels()
         if not chans:
+            self._active_channel = None
             return None
         self.channel_index = max(0, min(self.channel_index, len(chans) - 1))
-        return chans[self.channel_index]
+        self._active_channel = chans[self.channel_index]
+        return self._active_channel
 
     # ------------------------------------------------------------------
     # VFO helpers
@@ -124,11 +154,13 @@ class OperatingState:
     def _mr_step(self, direction: int) -> StepResult:
         chans = self._channels()
         if not chans:
+            self._active_channel = None
             return StepResult(mode=OpMode.MR)
         self.channel_index = (self.channel_index + direction) % len(chans)
+        self._active_channel = chans[self.channel_index]
         return StepResult(
             mode=OpMode.MR,
-            channel=chans[self.channel_index],
+            channel=self._active_channel,
             channel_index=self.channel_index,
         )
 

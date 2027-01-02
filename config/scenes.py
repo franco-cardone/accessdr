@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from dataclasses import asdict, dataclass, field
 from typing import List, Optional
 
@@ -21,7 +22,31 @@ from config.paths import app_data_dir
 SCENES_FILE = os.path.join(app_data_dir(), "scenes.json")
 
 # Name of the built-in unbounded scene (free-style VFO).
-FREE_SCENE_NAME = "Free / Full Range"
+FREE_SCENE_NAME = N_("Free / Full Range")
+
+_SCENE_FIELDS = frozenset({
+    "name", "freq_start", "freq_end", "mode", "bandwidth", "step",
+    "default_freq", "nfm_deviation", "nfm_ctcss_notch", "wfm_deemphasis",
+    "wfm_stereo_mode", "wfm_hiblend_enabled", "wfm_rds_enabled",
+    "squelch_sensitivity", "group",
+})
+
+
+def _atomic_write_json(path: str, payload) -> None:
+    """Write JSON atomically via temp file + os.replace()."""
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".accessdr_", suffix=".tmp", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2)
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
 
 
 @dataclass
@@ -58,20 +83,30 @@ class Scene:
             return self.freq_start
         return None
 
+    @classmethod
+    def from_dict(cls, data: dict) -> "Scene":
+        """Construct a Scene ignoring unknown JSON keys for forward compatibility."""
+        filtered = {k: v for k, v in data.items() if k in _SCENE_FIELDS}
+        return cls(**filtered)
 
-def default_scenes() -> List[Scene]:
+
+def default_scenes(region: Optional[str] = None) -> List[Scene]:
     """Ship a default band plan: the free scene plus one scene per known band.
 
-    Seeded from ``config.bands`` so the band list has a single source of
-    truth (these scenes supersede the former Radio → Bands menu).
+    When *region* is ``None``, uses the base ``config.bands.BANDS`` table
+    (preserving full backward compatibility).  When *region* is provided
+    (e.g. ``"auto"``, ``"itu2_latam"``, ``"itu3_jp"``), builds the band
+    plan tailored to that ITU radio region.
     """
-    # Lazy import: config.bands uses N_() at module scope, so importing it
-    # only here keeps config.scenes import-light for callers that never need
-    # the defaults.
-    from config.bands import BANDS
+    if region is None:
+        from config.bands import BANDS
+        band_table = BANDS
+    else:
+        from config.regions import bands_for_region
+        band_table = bands_for_region(region)
 
     scenes: List[Scene] = [Scene(FREE_SCENE_NAME, group="General")]
-    for name, entry in BANDS.items():
+    for name, entry in band_table.items():
         # entry is (lo, hi, mode, bandwidth, step, group) with an optional
         # trailing dict of per-mode overrides.
         lo, hi, mode, bandwidth, step, group, *rest = entry
@@ -98,7 +133,7 @@ class SceneStore:
     # Persistence
     # ------------------------------------------------------------------
 
-    def load(self, path: str = SCENES_FILE) -> None:
+    def load(self, path: str = SCENES_FILE, region: Optional[str] = None) -> None:
         """Load scenes from JSON (seeds defaults when file is missing).
 
         Any newly-shipped default bands not already present (by name) are
@@ -108,25 +143,40 @@ class SceneStore:
         try:
             with open(path, "r", encoding="utf-8") as fh:
                 data = json.load(fh)
-            self.scenes = [Scene(**item) for item in data]
-            self._merge_new_defaults()
+            if not isinstance(data, list):
+                raise TypeError("scenes JSON root must be a list")
+            self.scenes = [Scene.from_dict(item) for item in data if isinstance(item, dict)]
+            self._merge_new_defaults(region=region)
         except FileNotFoundError:
-            self.scenes = default_scenes()
-        except (json.JSONDecodeError, TypeError, KeyError) as exc:
+            self.scenes = default_scenes(region=region)
+        except (json.JSONDecodeError, TypeError, KeyError, AttributeError) as exc:
             print(f"[scenes] Could not load {path}: {exc}")
-            self.scenes = default_scenes()
+            self.scenes = default_scenes(region=region)
 
-    def _merge_new_defaults(self) -> None:
+    def _merge_new_defaults(self, region: Optional[str] = None) -> None:
         """Append default bands whose names aren't already in the plan."""
         have = {s.name for s in self.scenes}
-        for d in default_scenes():
+        for d in default_scenes(region=region):
             if d.name not in have:
                 self.scenes.append(d)
 
+    def apply_region(self, region: str, previous_region: Optional[str] = None) -> None:
+        """Replace built-in bands with the plan for *region*, preserving custom bands."""
+        from config.regions import all_builtin_band_names, bands_for_region
+        if previous_region is not None:
+            builtin = set(bands_for_region(previous_region).keys()) | {FREE_SCENE_NAME}
+        else:
+            builtin = all_builtin_band_names() | {FREE_SCENE_NAME}
+        custom = [s for s in self.scenes if s.name not in builtin]
+        custom_names = {s.name for s in custom}
+        new_defaults = [
+            d for d in default_scenes(region=region) if d.name not in custom_names
+        ]
+        self.scenes = new_defaults + custom
+
     def save(self, path: str = SCENES_FILE) -> None:
-        """Persist scenes to JSON file."""
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump([asdict(s) for s in self.scenes], fh, indent=2)
+        """Persist scenes to JSON file atomically."""
+        _atomic_write_json(path, [asdict(s) for s in self.scenes])
 
     # ------------------------------------------------------------------
     # Lookup / CRUD helpers

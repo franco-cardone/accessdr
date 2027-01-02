@@ -28,7 +28,7 @@ class ModeSettingsDialog(wx.Dialog):
             title=title or _("{mode} settings").format(mode=mode),
             style=wx.DEFAULT_DIALOG_STYLE,
         )
-        self.SetName("Modulation settings")
+        self.SetName(_("Modulation settings"))
         self._mode = mode
         self._target = target
         self._is_override = is_override
@@ -106,14 +106,29 @@ class ModeSettingsDialog(wx.Dialog):
         # int
         if self._is_override:
             text = ctrl.GetValue().strip()
-            return int(text) if text else None
+            if not text:
+                return None
+            val = int(text)
+            if val < p.min or val > p.max:
+                raise ValueError(f"{val} out of range [{p.min}, {p.max}]")
+            return val
         return ctrl.GetValue()
 
     def _on_ok(self, _event) -> None:
+        staged: list[tuple[str, object]] = []
         for p, ctrl in self._rows:
             try:
-                setattr(self._target, p.key, self._read_control(p, ctrl))
+                staged.append((p.key, self._read_control(p, ctrl)))
             except ValueError:
-                speech.output(_("Invalid value for {label}.").format(label=_(p.label)))
+                if p.kind == "int":
+                    speech.output(
+                        _("Invalid value for {label}. Enter a number between {lo} and {hi}.").format(
+                            label=_(p.label), lo=p.min, hi=p.max,
+                        )
+                    )
+                else:
+                    speech.output(_("Invalid value for {label}.").format(label=_(p.label)))
                 return
+        for key, value in staged:
+            setattr(self._target, key, value)
         self.EndModal(wx.ID_OK)

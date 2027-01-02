@@ -35,7 +35,14 @@ from core.platform_utils import elevate_process_priority
 from core.scanner import Scanner
 from core.signal_utils import s_meter
 from ui.cursor_controller import CursorController
-from ui.formatting import fmt_freq, freq_number, freq_unit, parse_freq
+from ui.formatting import (
+    DISPLAY_UNIT_CHOICES,
+    DISPLAY_UNIT_CODES,
+    display_unit_label,
+    fmt_freq,
+    set_display_unit,
+)
+from ui.frequency_input import FrequencyDialog
 from ui.panels.channels_panel import ChannelsPanel
 from ui.radio_controller import RadioController
 from ui.spectrum_controller import SpectrumController
@@ -51,11 +58,12 @@ class MainWindow(wx.Frame):
 
     def __init__(self, parent, title: str) -> None:
         super().__init__(parent, title=title, size=(700, 780))
-        self.SetName("AccessDR Main Window")
+        self.SetName(_("AccessDR Main Window"))
         self._base_title = title
 
         # Load persisted settings
         self._settings = Settings.load()
+        self._settings.freq_unit = set_display_unit(self._settings.freq_unit)
 
         # Core objects
         self._audio = AudioOutput(
@@ -87,10 +95,13 @@ class MainWindow(wx.Frame):
             dispatcher=wx.CallAfter,
             get_squelch_open_cb=lambda: self._audio._sq_open,
         )
+        from config.regions import resolve_region
+        if not self._settings.applied_region:
+            self._settings.applied_region = resolve_region(self._settings.region)
         self._scenes = SceneStore()
-        self._scenes.load()
+        self._scenes.load(region=self._settings.applied_region)
         self._channels = ChannelMapStore()
-        self._channels.load()
+        self._channels.load(region=self._settings.applied_region)
 
         # Operating mode (VFO/MR), restored from persisted settings.
         restored_scene = (
@@ -109,7 +120,11 @@ class MainWindow(wx.Frame):
         self._opstate.channel_index = self._settings.active_channel
 
         # Runtime state
-        self._step_idx = STEPS.index(self._settings.step) if self._settings.step in STEPS else 3
+        self._step_idx = (
+            STEPS.index(self._settings.step)
+            if self._settings.step in STEPS
+            else STEPS.index(1_000)
+        )
         self._last_spectrum: Optional[np.ndarray] = None
         self._sweeping: bool = False               # continuous sweep running
         self._mode_pending: bool = False           # waiting for mode letter after M
@@ -134,7 +149,9 @@ class MainWindow(wx.Frame):
             tune_cb=self._tune, duck_cb=self._audio.duck,
             freq_ctrl=self._freq_ctrl,
             is_active_cb=lambda: self._notebook.GetSelection() == 0,
+            get_spectrum_cb=lambda: self._last_spectrum,
         )
+        self._spectrum_ctrl.on_zoom_changed = self._cursor.refresh_demod_marker
         self._spectrum_panel.set_cursor_click_callback(self._cursor.on_spectrum_click)
         self._action_table = self._build_dispatch_table()
         # Align the initial tab with the restored operating mode (without
@@ -181,11 +198,13 @@ class MainWindow(wx.Frame):
         item_audio = options_menu.Append(wx.ID_ANY, _("&Audio Settings…\tCtrl+D"))
         item_rec = options_menu.Append(wx.ID_ANY, _("R&ecording Settings…\tCtrl+E"))
         options_menu.AppendSeparator()
+        item_general = options_menu.Append(wx.ID_ANY, _("&Language && Region…\tCtrl+L"))
         item_rtl_tcp = options_menu.Append(wx.ID_ANY, _("Remote SD&R…\tCtrl+G"))
         self.Bind(wx.EVT_MENU, lambda e: self._open_rf_dialog(), item_rf)
         self.Bind(wx.EVT_MENU, lambda e: self._open_spectrum_dialog(), item_spectrum)
         self.Bind(wx.EVT_MENU, lambda e: self._open_audio_dialog(), item_audio)
         self.Bind(wx.EVT_MENU, lambda e: self._open_recording_dialog(), item_rec)
+        self.Bind(wx.EVT_MENU, lambda e: self._open_general_dialog(), item_general)
         self.Bind(wx.EVT_MENU, lambda e: self._open_rtl_tcp_dialog(), item_rtl_tcp)
         mb.Append(options_menu, _("&Options"))
         # Modulation settings live on the per-modulation "Settings…" buttons
@@ -219,7 +238,7 @@ class MainWindow(wx.Frame):
         self._toolbar = tb
 
         # Start / Stop (accessible button; label flips between Start and Stop)
-        self._start_btn = wx.Button(tb, label=_("▶ Start"), name="Start radio")
+        self._start_btn = wx.Button(tb, label=_("▶ Start"), name=_("Start radio"))
         self._start_btn.Bind(wx.EVT_BUTTON, self._on_start_stop)
         tb.AddControl(self._start_btn)
         tb.AddSeparator()
@@ -227,13 +246,13 @@ class MainWindow(wx.Frame):
         # Volume
         tb.AddControl(wx.StaticText(tb, label=_("Volume:")))
         self._vol_slider = wx.Slider(
-            tb, value=int(self._settings.volume * 100),
+            tb, value=round(self._settings.volume * 100),
             minValue=0, maxValue=100, style=wx.SL_HORIZONTAL,
-            name="Volume slider", size=(120, -1),
+            name=_("Volume slider"), size=(120, -1),
         )
         self._vol_slider.Bind(wx.EVT_SLIDER, self._on_volume)
         tb.AddControl(self._vol_slider)
-        self._mute_btn = wx.ToggleButton(tb, label=_("Mute (M)"), name="Mute toggle")
+        self._mute_btn = wx.ToggleButton(tb, label=_("Mute (F3)"), name=_("Mute toggle"))
         self._mute_btn.SetValue(self._settings.muted)
         self._mute_btn.Bind(wx.EVT_TOGGLEBUTTON, self._on_mute)
         tb.AddControl(self._mute_btn)
@@ -244,17 +263,17 @@ class MainWindow(wx.Frame):
         self._sq_slider = wx.Slider(
             tb, value=self._settings.squelch_sensitivity,
             minValue=0, maxValue=10, style=wx.SL_HORIZONTAL,
-            name="Squelch sensitivity slider", size=(120, -1),
+            name=_("Squelch sensitivity slider"), size=(120, -1),
         )
         self._sq_slider.Bind(wx.EVT_SLIDER, self._on_squelch)
         tb.AddControl(self._sq_slider)
         self._sq_lbl = wx.StaticText(
             tb, label=str(self._settings.squelch_sensitivity),
-            name="Squelch sensitivity display",
+            name=_("Squelch sensitivity display"),
         )
         tb.AddControl(self._sq_lbl)
         self._sq_off_btn = wx.ToggleButton(
-            tb, label=_("Off (Ctrl+Shift+A)"), name="Squelch off toggle",
+            tb, label=_("Off (Ctrl+Shift+A)"), name=_("Squelch off toggle"),
         )
         self._sq_off_btn.SetValue(not self._settings.squelch_enabled)
         self._sq_off_btn.Bind(wx.EVT_TOGGLEBUTTON, self._on_squelch_off_toggle)
@@ -268,12 +287,12 @@ class MainWindow(wx.Frame):
 
     def _build_ui(self) -> None:
         panel = wx.Panel(self)
-        panel.SetName("Main controls panel")
+        panel.SetName(_("Main controls panel"))
         self._main_panel = panel
         outer = wx.BoxSizer(wx.VERTICAL)
 
         # === Notebook: VFO / Channels ===  (bands are a VFO dropdown + modal)
-        self._notebook = wx.Notebook(panel, name="Workspace")
+        self._notebook = wx.Notebook(panel, name=_("Workspace"))
         self._build_vfo_page(self._notebook)          # page 0
         self._memory_panel = ChannelsPanel(
             self._notebook, self._channels,
@@ -288,7 +307,7 @@ class MainWindow(wx.Frame):
         # --- Sweep toggle button (VFO-only; shown/hidden with the spectrum) ---
         sweep_row = wx.BoxSizer(wx.HORIZONTAL)
         self._sweep_btn = wx.ToggleButton(
-            panel, label=_("Start Sweep (Ctrl+F5)"), name="Toggle continuous sweep"
+            panel, label=_("Start Sweep (Ctrl+F5)"), name=_("Toggle continuous sweep")
         )
         self._sweep_btn.Bind(wx.EVT_TOGGLEBUTTON, self._on_sweep_toggle)
         sweep_row.Add(self._sweep_btn, 0, wx.ALIGN_CENTER_VERTICAL)
@@ -299,18 +318,18 @@ class MainWindow(wx.Frame):
         outer.Add(self._spectrum_panel, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
 
         panel.SetSizer(outer)
-        self._update_bw_choices(self._settings.mode)
+        self._update_bw_choices(self._settings.mode, select_value=self._settings.bandwidth)
 
     def _build_vfo_page(self, notebook: wx.Notebook) -> None:
         """Build the VFO tab: scene selector + frequency/step + mode/bw."""
         page = wx.Panel(notebook)
-        page.SetName("VFO panel")
+        page.SetName(_("VFO panel"))
         sizer = wx.BoxSizer(wx.VERTICAL)
 
         # Band selector: a button that pops up a grouped menu, so changing
         # band is deliberate (not an always-live control that's easy to nudge).
         band_row = wx.BoxSizer(wx.HORIZONTAL)
-        self._band_btn = wx.Button(page, name="Select band")
+        self._band_btn = wx.Button(page, name=_("Select band"))
         self._band_btn.Bind(wx.EVT_BUTTON, self._on_band_button)
         band_row.Add(self._band_btn, 0, wx.ALIGN_CENTER_VERTICAL)
         sizer.Add(band_row, 0, wx.ALL, 6)
@@ -321,11 +340,11 @@ class MainWindow(wx.Frame):
         freq_label = wx.StaticText(page, label=_("Frequency:"))
         self._freq_ctrl = wx.TextCtrl(
             page, value=fmt_freq(self._settings.frequency),
-            name="Frequency display", size=(160, -1),
+            name=_("Frequency display"), size=(160, -1),
         )
         self._freq_ctrl.SetEditable(False)
-        tune_up = wx.Button(page, label="▲", name="Tune up", size=(32, -1))
-        tune_dn = wx.Button(page, label="▼", name="Tune down", size=(32, -1))
+        tune_up = wx.Button(page, label="▲", name=_("Tune up"), size=(32, -1))
+        tune_dn = wx.Button(page, label="▼", name=_("Tune down"), size=(32, -1))
         tune_up.Bind(wx.EVT_BUTTON, lambda e: self._step_frequency(+1))
         tune_dn.Bind(wx.EVT_BUTTON, lambda e: self._step_frequency(-1))
 
@@ -341,24 +360,43 @@ class MainWindow(wx.Frame):
 
         step_label = wx.StaticText(page, label=_("Step:"))
         self._step_choice = wx.Choice(
-            page, choices=[_(s) for s in STEP_LABELS], name="Tuning step"
+            page, choices=[_(s) for s in STEP_LABELS], name=_("Tuning step")
         )
         self._step_choice.SetSelection(self._step_idx)
         self._step_choice.Bind(wx.EVT_CHOICE, self._on_step_change)
-        for w in (freq_label, self._freq_ctrl, tune_up, tune_dn, step_label, self._step_choice):
+
+        unit_label = wx.StaticText(page, label=_("Unit:"))
+        self._unit_choice = wx.Choice(
+            page,
+            choices=[_(lbl) for _code, lbl in DISPLAY_UNIT_CHOICES],
+            name=_("Frequency display unit"),
+        )
+        unit_idx = (
+            DISPLAY_UNIT_CODES.index(self._settings.freq_unit)
+            if self._settings.freq_unit in DISPLAY_UNIT_CODES
+            else 0
+        )
+        self._unit_choice.SetSelection(unit_idx)
+        self._unit_choice.Bind(wx.EVT_CHOICE, self._on_unit_change)
+
+        for w in (
+            freq_label, self._freq_ctrl, tune_up, tune_dn,
+            step_label, self._step_choice,
+            unit_label, self._unit_choice,
+        ):
             freq_row.Add(w, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
         sizer.Add(freq_row, 0, wx.ALL, 6)
 
         # Modulation / BW row
         mode_row = wx.BoxSizer(wx.HORIZONTAL)
         mode_label = wx.StaticText(page, label=_("Modulation:"))
-        self._mode_choice = wx.Choice(page, choices=MODES, name="Modulation")
+        self._mode_choice = wx.Choice(page, choices=MODES, name=_("Modulation"))
         self._mode_choice.SetStringSelection(self._settings.mode)
         self._mode_choice.Bind(wx.EVT_CHOICE, self._on_mode_change)
-        self._mode_settings_btn = wx.Button(page, label=_("Settings…"), name="Modulation settings")
+        self._mode_settings_btn = wx.Button(page, label=_("Settings…"), name=_("Modulation settings"))
         self._mode_settings_btn.Bind(wx.EVT_BUTTON, lambda e: self._open_mode_settings())
         bw_label = wx.StaticText(page, label=_("Bandwidth:"))
-        self._bw_choice = wx.Choice(page, choices=[], name="Filter bandwidth")
+        self._bw_choice = wx.Choice(page, choices=[], name=_("Filter bandwidth"))
         self._bw_choice.Bind(wx.EVT_CHOICE, self._on_bw_change)
         for w in (mode_label, self._mode_choice, self._mode_settings_btn, bw_label, self._bw_choice):
             mode_row.Add(w, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
@@ -369,7 +407,7 @@ class MainWindow(wx.Frame):
         notebook.AddPage(page, _("VFO"))
 
     def _build_status_bar(self) -> None:
-        self._statusbar = self.CreateStatusBar(name="Status bar")
+        self._statusbar = self.CreateStatusBar(name=_("Status bar"))
         self._statusbar.SetStatusText(_("Ready — no device connected."))
 
     # ==================================================================
@@ -380,11 +418,15 @@ class MainWindow(wx.Frame):
         self._freq_ctrl.SetValue(fmt_freq(self._settings.frequency))
         if self._settings.mode in MODES:
             self._mode_choice.SetStringSelection(self._settings.mode)
-        self._update_bw_choices(self._settings.mode)
-        self._vol_slider.SetValue(int(self._settings.volume * 100))
+        self._update_bw_choices(self._settings.mode, select_value=self._settings.bandwidth)
+        self._vol_slider.SetValue(round(self._settings.volume * 100))
         self._mute_btn.SetValue(self._settings.muted)
         self._sq_slider.SetValue(self._settings.squelch_sensitivity)
-        self._sq_lbl.SetLabel(str(self._settings.squelch_sensitivity))
+        self._sq_lbl.SetLabel(
+            str(self._settings.squelch_sensitivity)
+            if self._settings.squelch_enabled
+            else _("Off")
+        )
         # Reflect the restored band / mode / channel context immediately.
         self._update_context_anchor()
 
@@ -392,16 +434,22 @@ class MainWindow(wx.Frame):
     # Frequency control
     # ==================================================================
 
-    def _tune(self, freq_hz: int) -> None:
+    def _tune(self, freq_hz: int, announce: bool = True) -> None:
         """Set frequency (may be called from any thread)."""
         self._settings.frequency = freq_hz
         self._radio.set_frequency(freq_hz)
         listen = int(freq_hz + self._cursor.demod_offset)
-        wx.CallAfter(self._freq_ctrl.SetValue, fmt_freq(listen))
-        wx.CallAfter(speech.output, fmt_freq(listen))
-        wx.CallAfter(self._update_context_anchor)
-        wx.CallAfter(self._cursor._update_demod_marker)
-        wx.CallAfter(self._schedule_save)
+        wx.CallAfter(self._after_tune_ui, listen, announce)
+
+    def _after_tune_ui(self, listen_hz: int, announce: bool) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        self._freq_ctrl.SetValue(fmt_freq(listen_hz))
+        if announce:
+            speech.output(fmt_freq(listen_hz))
+        self._update_context_anchor()
+        self._cursor._update_demod_marker()
+        self._schedule_save()
 
     def _step_frequency(self, direction: int) -> None:
         step = STEPS[self._step_idx]
@@ -413,71 +461,106 @@ class MainWindow(wx.Frame):
         self._open_freq_dialog()
 
     def _open_freq_dialog(self) -> None:
-        """Open a modal dialog to enter a new frequency."""
-        cur_hz = self._settings.frequency
-        unit = freq_unit(cur_hz)
-        dlg = wx.TextEntryDialog(
+        """Open a modal dialog to enter a new frequency with explicit unit selection."""
+        dlg = FrequencyDialog(
             self,
-            _("Enter frequency ({unit}):").format(unit=unit),
-            _("Tune to Frequency"),
-            value=freq_number(cur_hz),
+            title=_("Tune to Frequency"),
+            prompt=_("&Frequency:"),
+            initial_hz=self._settings.frequency,
         )
-        if dlg.ShowModal() == wx.ID_OK:
-            try:
-                freq_hz = parse_freq(dlg.GetValue(), default_unit=unit)
-            except ValueError:
-                speech.output(_("Invalid frequency."))
-                dlg.Destroy()
-                return
+        if dlg.ShowModal() == wx.ID_OK and dlg.frequency_hz is not None:
             self._cursor.reset_offset()
-            self._tune(freq_hz)
+            self._tune(dlg.frequency_hz)
         dlg.Destroy()
 
     def _open_demod_freq_dialog(self) -> None:
         """Open a modal dialog to set the demod (listening) frequency."""
-        cur_hz = int(self._cursor.listening_freq())
-        unit = freq_unit(cur_hz)
-        dlg = wx.TextEntryDialog(
+        dlg = FrequencyDialog(
             self,
-            _("Enter listening frequency ({unit}):").format(unit=unit),
-            _("Set Listening Frequency"),
-            value=freq_number(cur_hz),
+            title=_("Set Listening Frequency"),
+            prompt=_("&Listening frequency:"),
+            initial_hz=int(self._cursor.listening_freq()),
         )
-        if dlg.ShowModal() == wx.ID_OK:
-            try:
-                freq_hz = parse_freq(dlg.GetValue(), default_unit=unit)
-            except ValueError:
-                speech.output(_("Invalid frequency."))
-                dlg.Destroy()
-                return
-            offset = freq_hz - self._settings.frequency
+        if dlg.ShowModal() == wx.ID_OK and dlg.frequency_hz is not None:
+            offset = dlg.frequency_hz - self._settings.frequency
             self._cursor.set_demod_offset(offset)
-            speech.output(_("Listening {freq}").format(freq=fmt_freq(self._cursor.listening_freq())))
+            speech.output(
+                _("Listening {freq}").format(freq=fmt_freq(self._cursor.listening_freq()))
+            )
         dlg.Destroy()
 
     def _on_step_change(self, event: wx.CommandEvent) -> None:
         self._step_idx = event.GetSelection()
         self._settings.step = STEPS[self._step_idx]
+        self._schedule_save()
         speech.output(_("Step {step}").format(step=_(STEP_LABELS[self._step_idx])))
 
-    def _cycle_step(self) -> None:
-        self._step_idx = (self._step_idx + 1) % len(STEPS)
+    def _cycle_step(self, direction: int = +1) -> None:
+        self._step_idx = (self._step_idx + direction) % len(STEPS)
         self._step_choice.SetSelection(self._step_idx)
         self._settings.step = STEPS[self._step_idx]
+        self._schedule_save()
         speech.output(_("Step {step}").format(step=_(STEP_LABELS[self._step_idx])))
+
+    def _on_unit_change(self, event: wx.CommandEvent) -> None:
+        idx = event.GetSelection()
+        if 0 <= idx < len(DISPLAY_UNIT_CODES):
+            self._apply_freq_unit(DISPLAY_UNIT_CODES[idx], announce=True)
+
+    def _cycle_freq_unit(self) -> None:
+        cur = self._settings.freq_unit
+        idx = DISPLAY_UNIT_CODES.index(cur) if cur in DISPLAY_UNIT_CODES else 0
+        nxt = DISPLAY_UNIT_CODES[(idx + 1) % len(DISPLAY_UNIT_CODES)]
+        self._apply_freq_unit(nxt, announce=True)
+
+    def _apply_freq_unit(self, unit_code: str, announce: bool = True) -> None:
+        norm = set_display_unit(unit_code)
+        self._settings.freq_unit = norm
+        if hasattr(self, "_unit_choice"):
+            self._unit_choice.SetSelection(DISPLAY_UNIT_CODES.index(norm))
+        listen_hz = (
+            int(self._cursor.listening_freq())
+            if hasattr(self, "_cursor")
+            else self._settings.frequency
+        )
+        self._freq_ctrl.SetValue(fmt_freq(listen_hz))
+        self._memory_panel._refresh_list()
+        self._refresh_bands_dialog()
+        self._update_context_anchor()
+        self._schedule_save()
+        if announce:
+            speech.output(
+                _("Display unit {unit}, {freq}").format(
+                    unit=_(display_unit_label(norm)),
+                    freq=fmt_freq(listen_hz),
+                )
+            )
+
+    def _refresh_bands_dialog(self) -> None:
+        """Refresh open modeless Bands and Scanner windows, if any."""
+        for key in ("bands", "scanner"):
+            dlg = self._dialogs.get(key)
+            if dlg and not dlg.IsBeingDeleted() and hasattr(dlg, "refresh"):
+                dlg.refresh()
 
     # ==================================================================
     # Mode / bandwidth control
     # ==================================================================
 
-    def _update_bw_choices(self, mode: str) -> None:
+    def _update_bw_choices(self, mode: str, select_value: Optional[int] = None) -> None:
         options = BW_OPTIONS.get(mode, [])
         self._bw_choice.Clear()
         for _, label in options:
             self._bw_choice.Append(label)
         if options:
-            self._bw_choice.SetSelection(0)
-            self._settings.bandwidth = options[0][0]
+            sel = 0
+            if select_value is not None:
+                for i, (bw, _lbl) in enumerate(options):
+                    if bw == select_value:
+                        sel = i
+                        break
+            self._bw_choice.SetSelection(sel)
+            self._settings.bandwidth = options[sel][0]
 
     def _on_mode_change(self, event: wx.CommandEvent) -> None:
         mode = event.GetString()
@@ -541,6 +624,7 @@ class MainWindow(wx.Frame):
             return
         dlg = ModeSettingsDialog(self, mode, self._settings, is_override=False)
         if dlg.ShowModal() == wx.ID_OK:
+            self._settings.save()
             self._radio.rebuild_wfm()
             self._radio.rebuild_nfm()
             speech.output(_("{mode} settings applied.").format(mode=mode))
@@ -572,9 +656,13 @@ class MainWindow(wx.Frame):
         if res.mode is OpMode.VFO:
             if res.frequency is not None:
                 self._cursor.reset_offset()
-                self._tune(res.frequency)
                 if res.at_edge:
-                    speech.output(_("Band edge"))
+                    self._tune(res.frequency, announce=False)
+                    speech.output(
+                        _("Band edge, {freq}").format(freq=fmt_freq(res.frequency))
+                    )
+                else:
+                    self._tune(res.frequency)
         elif res.channel is None:
             speech.output(_("No channels in this map."))
         else:
@@ -593,7 +681,7 @@ class MainWindow(wx.Frame):
         self._set_bandwidth(ch.bandwidth)
         self._apply_mode_overrides(ch)
         self._apply_sensitivity_override(ch.squelch_sensitivity)
-        self._tune(ch.frequency)
+        self._tune(ch.frequency, announce=False)
         self._persist_op_state()
         speech.output(
             _("Channel {n}, {label}, {freq}").format(
@@ -616,11 +704,11 @@ class MainWindow(wx.Frame):
         landing = scene.landing_freq()
         if landing is not None:
             self._cursor.reset_offset()
-            self._tune(landing)
+            self._tune(landing, announce=False)
         self._refresh_band_button()
         self._update_context_anchor()
         self._persist_op_state()
-        speech.output(_("Band {name}").format(name=scene.name))
+        speech.output(_("Band {name}").format(name=_(scene.name)))
 
     def _cycle_scene(self, direction: int) -> None:
         """Select the next/previous scene (VFO mode only)."""
@@ -666,6 +754,8 @@ class MainWindow(wx.Frame):
         speech.output(_("Radio started."))
 
     def _stop_radio(self) -> None:
+        if self._recording_path:
+            self._stop_recording()
         self._radio.stop()
         self._cursor.set_pipeline(None)
         self._start_btn.SetLabel(_("\u25b6 Start"))
@@ -678,14 +768,20 @@ class MainWindow(wx.Frame):
 
     def _on_stereo_change(self, stereo: bool) -> None:
         """WFM stereo state changed — refresh the live status bar."""
+        if not self or self.IsBeingDeleted():
+            return
         self._refresh_status_bar()
 
     def _on_rds_station(self, name: str) -> None:
         """Called on UI thread when RDS station name changes."""
+        if not self or self.IsBeingDeleted():
+            return
         speech.output(_("RDS: {name}").format(name=name))
 
     def _on_spectrum_update(self, spectrum: np.ndarray) -> None:
         """Called on UI thread with updated spectrum data."""
+        if not self or self.IsBeingDeleted():
+            return
         self._last_spectrum = spectrum
 
         # Signal strength — also drives the live status bar (throttled ~4 Hz)
@@ -761,7 +857,7 @@ class MainWindow(wx.Frame):
 
     def _adjust_volume(self, delta_pct: int) -> None:
         """Change volume by *delta_pct* percentage points and announce."""
-        pct = max(0, min(100, int(self._settings.volume * 100) + delta_pct))
+        pct = max(0, min(100, round(self._settings.volume * 100) + delta_pct))
         val = pct / 100.0
         self._audio.volume = val
         self._settings.volume = val
@@ -771,12 +867,15 @@ class MainWindow(wx.Frame):
     def _adjust_gain(self, delta: int) -> None:
         """Step RF gain up/down through valid gains and announce."""
         if not self._radio.running:
-            speech.output(_("Radio not running"))
+            speech.output(_("Radio not running."))
             return
         valid = self._radio.get_valid_gains()
         if not valid:
-            speech.output(_("No valid gains"))
+            speech.output(_("No valid gains."))
             return
+        if self._settings.agc_mode:
+            self._settings.agc_mode = False
+            self._radio._sdr.set_agc_mode(False)
         current = self._settings.gain
         idx = min(range(len(valid)), key=lambda i: abs(valid[i] - current))
         idx = max(0, min(len(valid) - 1, idx + delta))
@@ -861,6 +960,13 @@ class MainWindow(wx.Frame):
             self._sweep_btn.SetLabel(_("Start Sweep (Ctrl+F5)"))
             speech.output(_("Continuous sweep stopped."))
         else:
+            if self._last_spectrum is None:
+                self._sweep_btn.SetValue(False)
+                speech.output(_("No spectrum data yet."))
+                return
+            self._sonification.set_spectrum(
+                self._spectrum_ctrl.zoom_slice(self._last_spectrum)
+            )
             self._settings.sonification_enabled = True
             self._audio.duck(0.1)
             self._sonification.start_sweep()
@@ -871,7 +977,12 @@ class MainWindow(wx.Frame):
 
     def _on_sweep_finished(self) -> None:
         """Called from the audio thread when a sweep/snapshot stream ends."""
-        wx.CallAfter(self._audio.duck, 1.0)
+        wx.CallAfter(self._after_sweep_finished)
+
+    def _after_sweep_finished(self) -> None:
+        if not self or self.IsBeingDeleted() or self._sweeping:
+            return
+        self._audio.duck(1.0)
 
     # ==================================================================
     # Keyboard shortcuts
@@ -895,7 +1006,9 @@ class MainWindow(wx.Frame):
             self.Close()
             return
 
-        if isinstance(focused, wx.TextCtrl):
+        # Only suppress shortcuts in *editable* text controls (the read-only
+        # frequency display must never trap keyboard shortcuts).
+        if isinstance(focused, wx.TextCtrl) and focused.IsEditable():
             event.Skip()
             return
 
@@ -946,7 +1059,9 @@ class MainWindow(wx.Frame):
             # Frequency
             kb.ANNOUNCE_LO:         lambda: speech.output(_("LO {freq}").format(freq=fmt_freq(self._settings.frequency))),
             kb.ANNOUNCE_LISTEN:     lambda: speech.output(_("Listening {freq}").format(freq=fmt_freq(self._cursor.listening_freq()))),
-            kb.CYCLE_STEP:          self._cycle_step,
+            kb.CYCLE_STEP:          lambda: self._cycle_step(+1),
+            kb.CYCLE_STEP_BACK:     lambda: self._cycle_step(-1),
+            kb.CYCLE_FREQ_UNIT:     self._cycle_freq_unit,
             kb.FREQ_UP:             lambda: self._step_frequency(+1),
             kb.FREQ_DOWN:           lambda: self._step_frequency(-1),
             kb.FREQ_UP_FAST:        lambda: self._step_frequency(+10),
@@ -978,8 +1093,8 @@ class MainWindow(wx.Frame):
             kb.SPEAK_PEAKS:         lambda: self._spectrum_ctrl.speak_peaks(self._last_spectrum),
             kb.DESCRIBE_SPECTRUM:   lambda: self._spectrum_ctrl.describe_spectrum(sweeping=self._sweeping),
             # Cursor / VFO
-            kb.CURSOR_LEFT:         lambda: self._cursor.step_cursor(-1),
-            kb.CURSOR_RIGHT:        lambda: self._cursor.step_cursor(+1),
+            kb.CURSOR_LEFT:         lambda: self._cursor.step_cursor(-1, self._last_spectrum),
+            kb.CURSOR_RIGHT:        lambda: self._cursor.step_cursor(+1, self._last_spectrum),
             kb.CURSOR_CTRL_LEFT:    lambda: None,  # handled by cursor timer
             kb.CURSOR_CTRL_RIGHT:   lambda: None,  # handled by cursor timer
             kb.RESET_CURSOR:        self._cursor.reset_cursor,
@@ -1001,6 +1116,7 @@ class MainWindow(wx.Frame):
             kb.OPEN_AUDIO_DIALOG:   self._open_audio_dialog,
             kb.OPEN_RTL_TCP_DIALOG: self._open_rtl_tcp_dialog,
             kb.OPEN_RECORDING_DIALOG: self._open_recording_dialog,
+            kb.OPEN_GENERAL_DIALOG: self._open_general_dialog,
             kb.OPEN_USER_GUIDE:     lambda: self._on_open_user_guide(None),
             kb.OPEN_HELP:           lambda: wx.CallAfter(self._open_shortcuts),
         }
@@ -1038,11 +1154,16 @@ class MainWindow(wx.Frame):
         speech.output(_("Select modulation."))
 
     def _do_snapshot(self) -> None:
-        if self._last_spectrum is not None:
-            self._settings.sonification_enabled = True
-            self._audio.duck(0.1)
-            self._sonification.snapshot()
-            speech.output(_("Sonification snapshot."))
+        if self._last_spectrum is None:
+            speech.output(_("No spectrum data yet."))
+            return
+        self._sonification.set_spectrum(
+            self._spectrum_ctrl.zoom_slice(self._last_spectrum)
+        )
+        self._settings.sonification_enabled = True
+        self._audio.duck(0.1)
+        self._sonification.snapshot()
+        speech.output(_("Sonification snapshot."))
 
     def _toggle_demod_follows(self) -> None:
         self._settings.demod_follows_cursor = not self._settings.demod_follows_cursor
@@ -1074,7 +1195,7 @@ class MainWindow(wx.Frame):
                 parts.append(_("RDS: {name}").format(name=rds_name))
             rds_pty = getattr(demod, "rds_program_type", "")
             if rds_pty:
-                parts.append(rds_pty)
+                parts.append(_(rds_pty))
             rds_rt = getattr(demod, "rds_text", "")
             if rds_rt:
                 parts.append(rds_rt)
@@ -1204,17 +1325,78 @@ class MainWindow(wx.Frame):
     def _open_rf_dialog(self) -> None:
         from ui.dialogs.rf_dialog import RFDialog
         old_active = self._settings.rtl_tcp_active
+        old_device = self._settings.device_index
         valid_gains = self._radio.get_valid_gains() if self._radio.running else []
         dlg = RFDialog(self, self._settings, valid_gains=valid_gains)
         if dlg.ShowModal() == wx.ID_OK:
-            backend_changed = self._settings.rtl_tcp_active != old_active
-            if backend_changed and (self._radio.running):
+            backend_changed = (
+                self._settings.rtl_tcp_active != old_active
+                or self._settings.device_index != old_device
+            )
+            if backend_changed and self._radio.running:
                 self._stop_radio()
                 self._start_radio()
                 self._update_backend_status()
             else:
                 self._on_rf_settings_changed(self._settings)
                 self._update_backend_status()
+        dlg.Destroy()
+
+    def _open_general_dialog(self) -> None:
+        from config.regions import resolve_region
+        from ui.dialogs.general_dialog import GeneralDialog
+        dlg = GeneralDialog(self, self._settings)
+        if dlg.ShowModal() == wx.ID_OK:
+            if dlg.apply_regional_plan:
+                prev_plan = self._settings.applied_region or None
+                new_plan = resolve_region(self._settings.region)
+                self._scenes.apply_region(
+                    new_plan, previous_region=prev_plan
+                )
+                self._scenes.save()
+                self._channels.apply_region(new_plan)
+                self._channels.save()
+                self._settings.applied_region = new_plan
+                # Keep active scene valid if it was replaced
+                cur_scene = self._scenes.by_name(self._opstate.scene.name)
+                if cur_scene is None:
+                    cur_scene = self._scenes.free_scene()
+                self._opstate.set_scene(cur_scene)
+                if self._opstate.mode is OpMode.VFO:
+                    self._set_mode(cur_scene.mode)
+                    self._set_bandwidth(cur_scene.bandwidth)
+                    self._apply_mode_overrides(cur_scene)
+                    self._apply_sensitivity_override(cur_scene.squelch_sensitivity)
+                    clamped, at_edge = self._opstate.clamp(self._settings.frequency)
+                    if at_edge and clamped != self._settings.frequency:
+                        self._cursor.reset_offset()
+                        self._tune(clamped, announce=False)
+                self._on_channels_changed()
+                self._refresh_band_button()
+                self._memory_panel._refresh_maps()
+                self._memory_panel._refresh_list()
+                self._refresh_bands_dialog()
+                self._update_context_anchor()
+                self._persist_op_state()
+            if dlg.freq_unit_changed:
+                self._apply_freq_unit(self._settings.freq_unit, announce=False)
+            if dlg.region_changed and self._settings.wfm_deemphasis == "auto":
+                self._radio.rebuild_wfm()
+            if dlg.language_changed:
+                speech.output(
+                    _("Language saved. Restart AccessDR to apply the new language.")
+                )
+            elif dlg.apply_regional_plan:
+                speech.output(_("Regional bands and channel maps updated."))
+            elif dlg.region_changed:
+                speech.output(_("Radio region updated."))
+            elif dlg.freq_unit_changed:
+                speech.output(
+                    _("Display unit {unit}, {freq}").format(
+                        unit=_(display_unit_label(self._settings.freq_unit)),
+                        freq=fmt_freq(self._cursor.listening_freq()),
+                    )
+                )
         dlg.Destroy()
 
     def _open_spectrum_dialog(self) -> None:
@@ -1296,7 +1478,7 @@ class MainWindow(wx.Frame):
         st = self._opstate
         if st.mode is OpMode.MR:
             cmap = self._channels.active_map()
-            scope = cmap.name if cmap is not None else _("no map")
+            scope = _(cmap.name) if cmap is not None else _("no map")
             ch = st.current_channel()
             if ch is not None:
                 return _("Memory, {scope}, channel {n}, {label}").format(
@@ -1304,7 +1486,7 @@ class MainWindow(wx.Frame):
                 )
             return _("Memory, {scope}").format(scope=scope)
         return _("VFO, {scene}, {freq}").format(
-            scene=st.scene.name, freq=fmt_freq(self._settings.frequency)
+            scene=_(st.scene.name), freq=fmt_freq(self._settings.frequency)
         )
 
     def _persist_op_state(self) -> None:
@@ -1335,7 +1517,7 @@ class MainWindow(wx.Frame):
 
     def _refresh_band_button(self) -> None:
         """Show the active band on the VFO band button."""
-        self._band_btn.SetLabel(_("Band: {name}").format(name=self._opstate.scene.name))
+        self._band_btn.SetLabel(_("Band: {name}").format(name=_(self._opstate.scene.name)))
 
     def _on_band_button(self, _event) -> None:  # noqa: ANN001
         """Pop up a grouped menu to choose the active band."""
@@ -1353,7 +1535,7 @@ class MainWindow(wx.Frame):
             for s in groups[g]:
                 item = sub.Append(wx.ID_ANY, band_tree.band_summary(s))
                 self._band_menu_map[item.GetId()] = s
-            menu.AppendSubMenu(sub, g)
+            menu.AppendSubMenu(sub, _(g))
         menu.Bind(wx.EVT_MENU, self._on_band_menu_select)
         self._band_btn.PopupMenu(menu)
         menu.Destroy()
@@ -1379,18 +1561,18 @@ class MainWindow(wx.Frame):
 
     def _on_channels_changed(self) -> None:
         """Keep the operating state's channel map in sync after edits."""
-        self._opstate.set_channel_map(self._channels.active_map())
+        active = self._channels.active_map()
+        if active is self._opstate.channel_map:
+            self._opstate.sync_channel_index()
+        else:
+            self._opstate.set_channel_map(active)
 
     def _on_channel_load(self, ch: Channel) -> None:
         """Load a channel from the dialog: enter MR mode and tune to it."""
         cmap = self._channels.active_map()
         self._opstate.set_channel_map(cmap)
         self._opstate.mode = OpMode.MR
-        if cmap is not None:
-            for i, c in enumerate(cmap.sorted_channels()):
-                if c.number == ch.number:
-                    self._opstate.channel_index = i
-                    break
+        self._opstate.select_channel(ch)
         self._load_channel(ch)
 
     def _open_audio_dialog(self) -> None:
@@ -1487,6 +1669,8 @@ class MainWindow(wx.Frame):
         threading.Thread(target=worker, daemon=True, name="UpdateCheck").start()
 
     def _on_update_result(self, info, error, manual: bool) -> None:
+        if not self or self.IsBeingDeleted():
+            return
         if error is not None:
             if manual:
                 wx.MessageBox(
@@ -1550,6 +1734,8 @@ class MainWindow(wx.Frame):
     def _on_audio_settings_changed(self, settings: Settings) -> None:
         self._settings = settings
         settings.save()
+        if self._recording_path:
+            self._stop_recording()
         self._audio.stop()
         self._audio.device = settings.audio_device
         self._audio.blocksize = settings.audio_buffer_size
@@ -1571,14 +1757,16 @@ class MainWindow(wx.Frame):
         settings.save()
 
     def _on_sdr_error(self, msg: str) -> None:
-        wx.CallAfter(speech.output, _("SDR error: {msg}").format(msg=msg))
-        wx.CallAfter(
-            self._statusbar.SetStatusText,
-            _("Error: {msg}").format(msg=msg),
-        )
+        wx.CallAfter(self._handle_sdr_error_ui, msg)
+
+    def _handle_sdr_error_ui(self, msg: str) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        speech.output(_("SDR error: {msg}").format(msg=msg))
+        self._statusbar.SetStatusText(_("Error: {msg}").format(msg=msg))
         # Tear the radio down on the UI thread so we don't keep issuing
         # hardware calls on a device that has gone away (e.g. unplugged).
-        wx.CallAfter(self._stop_radio_on_error)
+        self._stop_radio_on_error()
 
     def _stop_radio_on_error(self) -> None:
         if self._radio.running:
@@ -1597,7 +1785,14 @@ class MainWindow(wx.Frame):
                 self._save_later.Stop()
             except Exception:   # noqa: BLE001
                 pass
+        if hasattr(self, "_monitor_timer"):
+            try:
+                self._monitor_timer.Stop()
+            except Exception:   # noqa: BLE001
+                pass
+        self._scanner.stop()
         self._cursor.stop()
+        self._sonification.stop()
         self._stop_recording()
         self._stop_radio()
         self._settings.op_mode = self._opstate.mode.value

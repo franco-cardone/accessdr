@@ -99,8 +99,18 @@ class CTCSSDetector:
         best_idx = int(np.argmax(powers))
         best_power = float(powers[best_idx])
 
-        # CTCSS tones are typically 10-15% of deviation — require meaningful power
-        if best_power > total_power * 0.005:
+        # Normalise Goertzel |X(f)|^2 to time-domain tone energy: for a real
+        # sinusoid A·cos(ωn) of length N, |X(ω)|^2 ≈ (N·A/2)^2 while
+        # sum(x^2) ≈ N·A^2/2, so tone_energy = 2·|X(ω)|^2 / N.
+        tone_energy = (2.0 * best_power) / self._block_size
+        median_power = float(np.median(powers))
+
+        # CTCSS tones are typically 10–15% of deviation (~1% of total energy)
+        # and stand well above the other 49 tone bins (rejects broadband noise).
+        if (
+            tone_energy > total_power * 0.005
+            and (median_power <= 1e-12 or best_power > median_power * 6.0)
+        ):
             self._update_hysteresis(CTCSS_TONES[best_idx])
         else:
             self._update_hysteresis(None)

@@ -17,6 +17,7 @@ class SpectrumAnalyser:
     def __init__(self, fft_size: int = 1024, avg_count: int = 4) -> None:
         self.fft_size = fft_size
         self.avg_count = avg_count
+        self._window: np.ndarray = np.blackman(fft_size).astype(np.float32)
         self._accumulator: np.ndarray = np.zeros(fft_size, dtype=np.float64)
         self._count = 0
 
@@ -31,10 +32,11 @@ class SpectrumAnalyser:
             iq = np.concatenate([iq, np.zeros(self.fft_size - len(iq), dtype=iq.dtype)])
 
         chunk = iq[: self.fft_size]
-        window = np.blackman(self.fft_size).astype(np.float32)
+        if len(self._window) != self.fft_size:
+            self._window = np.blackman(self.fft_size).astype(np.float32)
 
         # Apply window to real and imaginary parts separately
-        windowed = chunk * window
+        windowed = chunk * self._window
         spectrum = np.fft.fft(windowed, n=self.fft_size)
         spectrum = np.fft.fftshift(spectrum)
 
@@ -43,9 +45,12 @@ class SpectrumAnalyser:
         power = np.maximum(power, 1e-20)
         db = 10.0 * np.log10(power)
 
-        # Exponential moving average
-        alpha = 1.0 / self.avg_count
-        self._accumulator = (1.0 - alpha) * self._accumulator + alpha * db
+        # Seed accumulator on the first frame so it does not decay from 0 dBFS
+        if self._count == 0 or len(self._accumulator) != self.fft_size:
+            self._accumulator = db.astype(np.float64)
+        else:
+            alpha = 1.0 / max(1, self.avg_count)
+            self._accumulator = (1.0 - alpha) * self._accumulator + alpha * db
         self._count += 1
 
         return self._accumulator.astype(np.float32)

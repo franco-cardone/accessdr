@@ -40,16 +40,16 @@ class ServerEditDialog(wx.Dialog):
         grid.AddGrowableCol(1, 1)
 
         grid.Add(wx.StaticText(self, label=_("Name:")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self._name_ctrl = wx.TextCtrl(self, value=name, name="Server name")
+        self._name_ctrl = wx.TextCtrl(self, value=name, name=_("Server name"))
         grid.Add(self._name_ctrl, 1, wx.EXPAND)
 
         grid.Add(wx.StaticText(self, label=_("Host:")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self._host_ctrl = wx.TextCtrl(self, value=host, name="Server host")
+        self._host_ctrl = wx.TextCtrl(self, value=host, name=_("Server host"))
         grid.Add(self._host_ctrl, 1, wx.EXPAND)
 
         grid.Add(wx.StaticText(self, label=_("Port:")), 0, wx.ALIGN_CENTER_VERTICAL)
         self._port_spin = wx.SpinCtrl(
-            self, value=str(port), min=1, max=65535, name="Server port",
+            self, value=str(port), min=1, max=65535, name=_("Server port"),
         )
         grid.Add(self._port_spin, 1, wx.EXPAND)
 
@@ -96,7 +96,7 @@ class RtlTcpDialog(wx.Dialog):
             title=_("Remote SDR Servers"),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
-        self.SetName("Remote SDR Servers")
+        self.SetName(_("Remote SDR Servers"))
         self._settings = settings
         self._build_ui()
         self.SetSize(480, 340)
@@ -111,7 +111,7 @@ class RtlTcpDialog(wx.Dialog):
         self._list = wx.ListCtrl(
             panel,
             style=wx.LC_REPORT | wx.LC_SINGLE_SEL | wx.BORDER_SUNKEN,
-            name="Server list",
+            name=_("Server list"),
         )
         self._list.InsertColumn(0, _("Name"), width=160)
         self._list.InsertColumn(1, _("Host"), width=160)
@@ -237,24 +237,23 @@ class RtlTcpDialog(wx.Dialog):
 
     def _test_worker(self, host: str, port: int) -> None:
         try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.settimeout(5.0)
-            sock.connect((host, port))
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.settimeout(5.0)
+                sock.connect((host, port))
 
-            header = b""
-            while len(header) < 12:
-                chunk = sock.recv(12 - len(header))
-                if not chunk:
-                    raise ConnectionError("Server closed during handshake")
-                header += chunk
+                header = b""
+                while len(header) < 12:
+                    chunk = sock.recv(12 - len(header))
+                    if not chunk:
+                        raise ConnectionError("Server closed during handshake")
+                    header += chunk
 
-            magic = header[:4]
-            if magic != b"RTL0":
-                raise ConnectionError(f"Bad magic: {magic!r}")
+                magic = header[:4]
+                if magic != b"RTL0":
+                    raise ConnectionError(f"Bad magic: {magic!r}")
 
-            tuner_type = struct.unpack(">I", header[4:8])[0]
-            gain_count = struct.unpack(">I", header[8:12])[0]
-            sock.close()
+                tuner_type = struct.unpack(">I", header[4:8])[0]
+                gain_count = struct.unpack(">I", header[8:12])[0]
 
             msg = _("Connection OK — tuner type {tuner}, {gains} gain steps.").format(
                 tuner=tuner_type, gains=gain_count,
@@ -265,5 +264,7 @@ class RtlTcpDialog(wx.Dialog):
             wx.CallAfter(self._test_done, msg, success=False)
 
     def _test_done(self, msg: str, success: bool) -> None:
+        if not self or self.IsBeingDeleted():
+            return
         self._test_btn.Enable(True)
         speech.output(msg)

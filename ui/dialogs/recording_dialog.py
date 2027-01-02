@@ -21,7 +21,7 @@ class RecordingDialog(wx.Dialog):
             title=_("Recording Settings"),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
-        self.SetName("Recording Settings")
+        self.SetName(_("Recording Settings"))
         self._settings = settings
         self._build_ui()
         self.Fit()
@@ -44,7 +44,7 @@ class RecordingDialog(wx.Dialog):
             0, wx.ALIGN_CENTER_VERTICAL,
         )
         self._fmt_choice = wx.Choice(
-            panel, choices=fmt_labels, name="Recording format",
+            panel, choices=fmt_labels, name=_("Recording format"),
         )
         cur = self._settings.recording_format
         if cur in fmts:
@@ -62,10 +62,10 @@ class RecordingDialog(wx.Dialog):
         path_row = wx.BoxSizer(wx.HORIZONTAL)
         self._path_ctrl = wx.TextCtrl(
             panel, value=self._settings.recording_path,
-            name="Recording folder path",
+            name=_("Recording folder path"),
         )
         browse_btn = wx.Button(
-            panel, label=_("Browse..."), name="Browse recording folder",
+            panel, label=_("Browse..."), name=_("Browse recording folder"),
         )
         browse_btn.Bind(wx.EVT_BUTTON, self._on_browse)
         path_row.Add(self._path_ctrl, 1, wx.EXPAND | wx.RIGHT, 4)

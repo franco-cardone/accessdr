@@ -56,7 +56,7 @@ _VIRIDIS_LUT = _build_lut(_VIRIDIS_POINTS)
 _MAGMA_LUT = _build_lut(_MAGMA_POINTS)
 _GRAYSCALE_LUT = np.column_stack([np.arange(256, dtype=np.uint8)] * 3)
 
-COLORMAP_NAMES: list[str] = ["Viridis", "Magma", "Grayscale"]
+COLORMAP_NAMES: list[str] = ["Viridis", "Magma", N_("Grayscale")]
 
 _COLORMAPS: dict[str, np.ndarray] = {
     "Viridis": _VIRIDIS_LUT,
