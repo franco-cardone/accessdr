@@ -23,6 +23,7 @@ from ui.frequency_input import FrequencyInput
 
 # Fallback step when a band defines no step of its own.
 _DEFAULT_STEP_HZ = 100_000
+_MAX_SCAN_TARGETS = 50_000
 
 _SRC_BAND = 0
 _SRC_MAP = 1
@@ -59,6 +60,8 @@ class ScannerDialog(wx.Frame):
         )
         self.SetName(_("Scanner dialog"))
         self._scanner = scanner
+        self._scenes = scenes
+        self._channels = channels
         self._scanner.on_signal_found = self._on_signal_found
         self._scanner.on_scan_complete = self._on_scan_complete
         self._set_mode = set_mode_cb or (lambda _m: None)
@@ -275,6 +278,32 @@ class ScannerDialog(wx.Frame):
 
     # ------------------------------------------------------------------
 
+    def refresh(self) -> None:
+        """Reload bands and channel maps after regional plan or display-unit updates."""
+        prev_band = self._selected_band()
+        prev_band_name = prev_band.name if prev_band is not None else None
+        prev_map = self._selected_map()
+        prev_map_name = prev_map.name if prev_map is not None else None
+
+        self._bands = [s for s in self._scenes.get_all() if not s.unbounded]
+        self._maps = list(self._channels.maps)
+
+        self._band_choice.Set([_(s.name) for s in self._bands])
+        if self._bands:
+            b_idx = next(
+                (i for i, b in enumerate(self._bands) if b.name == prev_band_name), 0
+            )
+            self._band_choice.SetSelection(b_idx)
+        self._map_choice.Set([_(m.name) for m in self._maps])
+        if self._maps:
+            m_idx = next(
+                (i for i, m in enumerate(self._maps) if m.name == prev_map_name), 0
+            )
+            self._map_choice.SetSelection(m_idx)
+
+        self._populate_freq_limits()
+        self._update_info()
+
     def _on_start(self, _event: wx.CommandEvent) -> None:
         self._results_list.DeleteAllItems()
 
@@ -291,6 +320,10 @@ class ScannerDialog(wx.Frame):
                 return
             if start_hz >= end_hz:
                 speech.output(_("Min frequency must be less than max."))
+                return
+            target_count = (end_hz - start_hz) // step + 1
+            if target_count > _MAX_SCAN_TARGETS:
+                speech.output(_("Scan range is too wide for this step size."))
                 return
             self._set_mode(band.mode)
             band_name = _(band.name)
@@ -328,6 +361,8 @@ class ScannerDialog(wx.Frame):
             )
 
     def _on_hold(self, _event) -> None:
+        if not self._scanner.is_running:
+            return
         self._scanner.hold()
         if self._scanner.holding:
             self._status.SetLabel(_("Holding."))
@@ -337,6 +372,8 @@ class ScannerDialog(wx.Frame):
             speech.output(_("Scan resumed."))
 
     def _on_skip(self, _event) -> None:
+        if not self._scanner.is_running:
+            return
         self._scanner.skip()
         speech.output(_("Skipped."))
 
@@ -397,7 +434,12 @@ class ScannerDialog(wx.Frame):
                 self._on_stop(event)
             else:
                 self.Close()
-        elif code == ord("H"):
+            return
+        focused = wx.Window.FindFocus()
+        if isinstance(focused, wx.TextCtrl):
+            event.Skip()
+            return
+        if code == ord("H"):
             self._on_hold(event)
         elif code == ord("K"):
             self._on_skip(event)

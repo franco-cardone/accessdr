@@ -537,10 +537,11 @@ class MainWindow(wx.Frame):
             )
 
     def _refresh_bands_dialog(self) -> None:
-        """Refresh the open modeless Bands window, if any."""
-        bands_dlg = self._dialogs.get("bands")
-        if bands_dlg and not bands_dlg.IsBeingDeleted() and hasattr(bands_dlg, "refresh"):
-            bands_dlg.refresh()
+        """Refresh open modeless Bands and Scanner windows, if any."""
+        for key in ("bands", "scanner"):
+            dlg = self._dialogs.get(key)
+            if dlg and not dlg.IsBeingDeleted() and hasattr(dlg, "refresh"):
+                dlg.refresh()
 
     # ==================================================================
     # Mode / bandwidth control
@@ -979,7 +980,7 @@ class MainWindow(wx.Frame):
         wx.CallAfter(self._after_sweep_finished)
 
     def _after_sweep_finished(self) -> None:
-        if not self or self.IsBeingDeleted():
+        if not self or self.IsBeingDeleted() or self._sweeping:
             return
         self._audio.duck(1.0)
 
