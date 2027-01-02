@@ -16,6 +16,7 @@ from typing import Callable, Optional
 import numpy as np
 
 from config.modes import AUDIO_RATE, baseband_rate_for
+from core.dsp.audio_fx import AudioFXChain
 from core.dsp.demodulator import Demodulator, make_demodulator
 from core.dsp.filters import StatefulDecimator
 from core.dsp.mixer import Mixer
@@ -63,6 +64,7 @@ class DSPPipeline:
         wfm_kwargs: Optional[dict] = None,
         nfm_kwargs: Optional[dict] = None,
         callbacks: Optional[PipelineCallbacks] = None,
+        audio_fx: Optional[AudioFXChain] = None,
     ) -> None:
         self._sample_rate = sample_rate
         self._chunk_size = chunk_size
@@ -73,6 +75,12 @@ class DSPPipeline:
         self._audio_underruns_getter = audio_underruns_getter
         self._audio_overruns_getter = audio_overruns_getter
         self._cb = callbacks or PipelineCallbacks()
+        self._audio_fx = audio_fx or AudioFXChain(sample_rate=AUDIO_RATE)
+        self.iq_tap: Optional[Callable[[np.ndarray], None]] = None
+
+        # Peak-hold signal strength (3 s decay window)
+        self._peak_db: float = -120.0
+        self._peak_time: float = 0.0
 
         # Compute baseband rate
         self._baseband_rate = baseband_rate_for(sample_rate)
@@ -147,6 +155,14 @@ class DSPPipeline:
     def demodulator(self) -> Demodulator:
         return self._demodulator
 
+    @property
+    def audio_fx(self) -> AudioFXChain:
+        return self._audio_fx
+
+    @property
+    def peak_signal_db(self) -> float:
+        return self._peak_db
+
     def set_squelch_sensitivity(self, sensitivity: int) -> None:
         """Update the squelch margin/headroom from a sensitivity level (0–10)."""
         m = sensitivity_to_margins(sensitivity)
@@ -220,6 +236,7 @@ class DSPPipeline:
             self._adaptive_floor.reset()
             self._fm_auto_threshold.reset()
             self._am_auto_threshold.reset()
+            self._audio_fx.reset()
 
         # Handle retune
         if self._retune_pending:
@@ -228,6 +245,9 @@ class DSPPipeline:
             chunk_s = self._chunk_size / max(self._sample_rate, 1)
             self._stereo_delay = max(1, int(0.3 / chunk_s))
             self._last_rds_station = ""
+            self._peak_db = -120.0
+            self._peak_time = 0.0
+            self._audio_fx.reset()
             if hasattr(self._demodulator, "_prev_iq"):
                 self._demodulator._prev_iq = None
             rds = getattr(self._demodulator, "_rds", None)
@@ -242,15 +262,24 @@ class DSPPipeline:
             if cnr_metric is not None:
                 cnr_metric.reset()
 
+        # Optional raw IQ recorder tap (pre-blanker)
+        tap = self.iq_tap
+        if tap is not None:
+            tap(iq)
+
         # DC offset removal
         iq = iq - np.mean(iq)
 
         # Noise blanker
         iq = self._noise_blanker.process(iq)
 
-        # RF power measurement (dBFS)
+        # RF power measurement (dBFS) + 3-second decaying peak hold
         iq_power = float(np.vdot(iq, iq).real) / len(iq)
-        self._signal_db_setter(10.0 * np.log10(max(iq_power, 1e-10)))
+        sig_db = 10.0 * np.log10(max(iq_power, 1e-10))
+        self._signal_db_setter(sig_db)
+        if sig_db >= self._peak_db or (now - self._peak_time) >= 3.0:
+            self._peak_db = sig_db
+            self._peak_time = now
 
         # Spectrum analysis (throttled)
         self._spec_skip += 1
@@ -260,10 +289,11 @@ class DSPPipeline:
             if self._cb.on_spectrum is not None:
                 self._cb.on_spectrum(spec)
 
-        # Software VFO mix → decimate → demodulate → audio
+        # Software VFO mix → decimate → demodulate → audio FX → audio output
         mixed = self._mixer.process(iq, self.demod_offset)
         bb = self._decimator.process(mixed)
         audio = self._demodulator.process(bb)
+        audio = self._audio_fx.process(audio)
         self._audio_write(audio)
 
         # Auto squelch metric — three strategies by mode:

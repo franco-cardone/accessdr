@@ -29,11 +29,20 @@ from config.scenes import Scene, SceneStore
 from config.settings import Settings
 from core.operating_mode import OperatingState, OpMode
 from core.audio import AudioOutput
+from core.dsp.audio_fx import (
+    AGC_MODES,
+    AGC_MODE_CHOICES,
+    NOTCH_MODES,
+    NOTCH_MODE_CHOICES,
+)
 from core.dsp.noise_blanker import NoiseBlanker
 from core.dsp.pipeline import PipelineCallbacks
+from core.iq_recorder import IQRecorder, make_iq_filename
 from core.platform_utils import elevate_process_priority
+from core.rigctld import RigctldCallbacks, RigctldServer
 from core.scanner import Scanner
 from core.signal_utils import s_meter
+from core.vfo_state import VfoController, repeater_shift_label
 from ui.cursor_controller import CursorController
 from ui.formatting import (
     DISPLAY_UNIT_CHOICES,
@@ -119,6 +128,11 @@ class MainWindow(wx.Frame):
         )
         self._opstate.channel_index = self._settings.active_channel
 
+        # Phase 2 transceiver/RX state: Dual VFO A/B, IQ recorder, CAT server
+        self._vfo = VfoController.from_settings(self._settings)
+        self._iq_recorder = IQRecorder()
+        self._rigctld: Optional[RigctldServer] = None
+
         # Runtime state
         self._step_idx = (
             STEPS.index(self._settings.step)
@@ -165,6 +179,7 @@ class MainWindow(wx.Frame):
         self.Bind(wx.EVT_KEY_UP, self._on_key_up)
 
         self._apply_settings_to_ui()
+        self._sync_rigctld(announce=False)
 
         # Background check for a newer release (installed build only).
         wx.CallAfter(self._maybe_check_updates_on_startup)
@@ -186,9 +201,14 @@ class MainWindow(wx.Frame):
         item_freq = radio_menu.Append(wx.ID_ANY, _("&Enter Frequency…\tCtrl+Q"))
         item_bands = radio_menu.Append(wx.ID_ANY, _("&Bands…\tCtrl+Shift+B"))
         item_scanner = radio_menu.Append(wx.ID_ANY, _("Sca&nner…\tCtrl+N"))
+        radio_menu.AppendSeparator()
+        item_iq_rec = radio_menu.Append(wx.ID_ANY, _("Record &IQ\tShift+R"))
+        item_iq_play = radio_menu.Append(wx.ID_ANY, _("&Play IQ Recording…\tCtrl+I"))
         self.Bind(wx.EVT_MENU, self._on_enter_freq_menu, item_freq)
         self.Bind(wx.EVT_MENU, lambda e: self._open_bands_dialog(), item_bands)
         self.Bind(wx.EVT_MENU, lambda e: self._open_scanner_dialog(), item_scanner)
+        self.Bind(wx.EVT_MENU, lambda e: self._toggle_iq_recording(), item_iq_rec)
+        self.Bind(wx.EVT_MENU, lambda e: self._open_iq_playback(), item_iq_play)
         mb.Append(radio_menu, _("&Radio"))
 
         # Options
@@ -199,12 +219,14 @@ class MainWindow(wx.Frame):
         item_rec = options_menu.Append(wx.ID_ANY, _("R&ecording Settings…\tCtrl+E"))
         options_menu.AppendSeparator()
         item_general = options_menu.Append(wx.ID_ANY, _("&Language && Region…\tCtrl+L"))
+        item_rep_cat = options_menu.Append(wx.ID_ANY, _("Re&peater && CAT Control…\tCtrl+K"))
         item_rtl_tcp = options_menu.Append(wx.ID_ANY, _("Remote SD&R…\tCtrl+G"))
         self.Bind(wx.EVT_MENU, lambda e: self._open_rf_dialog(), item_rf)
         self.Bind(wx.EVT_MENU, lambda e: self._open_spectrum_dialog(), item_spectrum)
         self.Bind(wx.EVT_MENU, lambda e: self._open_audio_dialog(), item_audio)
         self.Bind(wx.EVT_MENU, lambda e: self._open_recording_dialog(), item_rec)
         self.Bind(wx.EVT_MENU, lambda e: self._open_general_dialog(), item_general)
+        self.Bind(wx.EVT_MENU, lambda e: self._open_repeater_cat_dialog(), item_rep_cat)
         self.Bind(wx.EVT_MENU, lambda e: self._open_rtl_tcp_dialog(), item_rtl_tcp)
         mb.Append(options_menu, _("&Options"))
         # Modulation settings live on the per-modulation "Settings…" buttons
@@ -332,8 +354,14 @@ class MainWindow(wx.Frame):
         self._band_btn = wx.Button(page, name=_("Select band"))
         self._band_btn.Bind(wx.EVT_BUTTON, self._on_band_button)
         band_row.Add(self._band_btn, 0, wx.ALIGN_CENTER_VERTICAL)
+        self._vfo_btn = wx.Button(
+            page, name=_("Active VFO, press to swap A and B")
+        )
+        self._vfo_btn.Bind(wx.EVT_BUTTON, lambda e: self._swap_vfo())
+        band_row.Add(self._vfo_btn, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 6)
         sizer.Add(band_row, 0, wx.ALL, 6)
         self._refresh_band_button()
+        self._refresh_vfo_button()
 
         # Frequency row
         freq_row = wx.BoxSizer(wx.HORIZONTAL)
@@ -436,6 +464,8 @@ class MainWindow(wx.Frame):
 
     def _tune(self, freq_hz: int, announce: bool = True) -> None:
         """Set frequency (may be called from any thread)."""
+        self._vfo.reverse = False
+        self._vfo.update_active(frequency=freq_hz)
         self._settings.frequency = freq_hz
         self._radio.set_frequency(freq_hz)
         listen = int(freq_hz + self._cursor.demod_offset)
@@ -447,6 +477,7 @@ class MainWindow(wx.Frame):
         self._freq_ctrl.SetValue(fmt_freq(listen_hz))
         if announce:
             speech.output(fmt_freq(listen_hz))
+        self._refresh_vfo_button()
         self._update_context_anchor()
         self._cursor._update_demod_marker()
         self._schedule_save()
@@ -566,6 +597,7 @@ class MainWindow(wx.Frame):
         mode = event.GetString()
         self._settings.mode = mode
         self._update_bw_choices(mode)
+        self._vfo.update_active(mode=mode, bandwidth=self._settings.bandwidth)
         wfm_kw = self._radio.wfm_kwargs() if mode == "WFM" else {}
         nfm_kw = self._radio.nfm_kwargs() if mode == "NFM" else {}
         self._radio.set_mode(mode, wfm_kw, nfm_kw)
@@ -578,19 +610,22 @@ class MainWindow(wx.Frame):
         idx = event.GetSelection()
         if 0 <= idx < len(options):
             self._settings.bandwidth = options[idx][0]
+            self._vfo.update_active(bandwidth=options[idx][0])
             speech.output(_("Bandwidth {bw}").format(bw=options[idx][1]))
 
-    def _set_mode(self, mode: str) -> None:
+    def _set_mode(self, mode: str, announce: bool = True) -> None:
         if mode not in MODES:
             return
         self._mode_choice.SetStringSelection(mode)
         self._settings.mode = mode
         self._update_bw_choices(mode)
+        self._vfo.update_active(mode=mode, bandwidth=self._settings.bandwidth)
         wfm_kw = self._radio.wfm_kwargs() if mode == "WFM" else {}
         nfm_kw = self._radio.nfm_kwargs() if mode == "NFM" else {}
         self._radio.set_mode(mode, wfm_kw, nfm_kw)
         self._update_mode_settings_btn()
-        speech.output(_("Modulation {mode}").format(mode=mode))
+        if announce:
+            speech.output(_("Modulation {mode}").format(mode=mode))
 
     def _apply_mode_overrides(self, source) -> None:
         """Apply a band/channel's non-None mode overrides to live settings.
@@ -638,6 +673,7 @@ class MainWindow(wx.Frame):
         reflects it in the UI for consistency.
         """
         self._settings.bandwidth = value
+        self._vfo.update_active(bandwidth=value)
         options = BW_OPTIONS.get(self._settings.mode, [])
         for idx, (bw, _label) in enumerate(options):
             if bw == value:
@@ -756,6 +792,8 @@ class MainWindow(wx.Frame):
     def _stop_radio(self) -> None:
         if self._recording_path:
             self._stop_recording()
+        if self._iq_recorder.is_recording:
+            self._stop_iq_recording(announce=False)
         self._radio.stop()
         self._cursor.set_pipeline(None)
         self._start_btn.SetLabel(_("\u25b6 Start"))
@@ -791,9 +829,14 @@ class MainWindow(wx.Frame):
         if self._status_frame == 0:
             self._statusbar.SetStatusText(self._build_status_report())
 
-        # Feed spectrum panel
+        # Feed spectrum panel (use live backend sample rate for IQ playback accuracy)
+        live_sr = (
+            self._radio.sdr.sample_rate
+            if self._radio.iq_playback_path
+            else self._settings.sample_rate
+        )
         self._spectrum_panel.set_data(
-            spectrum, self._settings.frequency, self._settings.sample_rate,
+            spectrum, self._settings.frequency, live_sr,
         )
 
         # Feed sonification (zoomed slice so sweep covers only visible range)
@@ -1056,6 +1099,8 @@ class MainWindow(wx.Frame):
             kb.START_STOP:          lambda: self._on_start_stop(None),
             kb.TOGGLE_MUTE:         self._toggle_mute_action,
             kb.TOGGLE_RECORDING:    self._toggle_recording,
+            kb.TOGGLE_IQ_RECORDING: self._toggle_iq_recording,
+            kb.OPEN_IQ_PLAYBACK:    self._open_iq_playback,
             # Frequency
             kb.ANNOUNCE_LO:         lambda: speech.output(_("LO {freq}").format(freq=fmt_freq(self._settings.frequency))),
             kb.ANNOUNCE_LISTEN:     lambda: speech.output(_("Listening {freq}").format(freq=fmt_freq(self._cursor.listening_freq()))),
@@ -1066,6 +1111,16 @@ class MainWindow(wx.Frame):
             kb.FREQ_DOWN:           lambda: self._step_frequency(-1),
             kb.FREQ_UP_FAST:        lambda: self._step_frequency(+10),
             kb.FREQ_DOWN_FAST:      lambda: self._step_frequency(-10),
+            # Dual VFO A/B, Split & Repeater
+            kb.SWAP_VFO:            self._swap_vfo,
+            kb.COPY_VFO:            self._copy_vfo,
+            kb.TOGGLE_SPLIT:        self._toggle_split,
+            kb.CYCLE_REPEATER_SHIFT: self._cycle_repeater_shift,
+            kb.TOGGLE_REVERSE:      self._toggle_reverse,
+            # Audio DSP FX
+            kb.TOGGLE_DNR:          self._toggle_dnr,
+            kb.CYCLE_NOTCH:         self._cycle_notch,
+            kb.CYCLE_AUDIO_AGC:     self._cycle_audio_agc,
             # Mode
             kb.MODE_SELECT_START:   self._start_mode_select,
             # Channel / scene navigation (VFO / MR)
@@ -1117,6 +1172,7 @@ class MainWindow(wx.Frame):
             kb.OPEN_RTL_TCP_DIALOG: self._open_rtl_tcp_dialog,
             kb.OPEN_RECORDING_DIALOG: self._open_recording_dialog,
             kb.OPEN_GENERAL_DIALOG: self._open_general_dialog,
+            kb.OPEN_REPEATER_CAT_DIALOG: self._open_repeater_cat_dialog,
             kb.OPEN_USER_GUIDE:     lambda: self._on_open_user_guide(None),
             kb.OPEN_HELP:           lambda: wx.CallAfter(self._open_shortcuts),
         }
@@ -1182,10 +1238,16 @@ class MainWindow(wx.Frame):
         if not self._radio.running:
             return parts[0]
         db = self._audio.signal_db
-        parts.append(_("Signal {db:.1f} dBFS, {s_unit}").format(
-            db=db, s_unit=s_meter(db)
-        ))
         pipeline = self._radio.pipeline
+        peak_db = pipeline.peak_signal_db if pipeline is not None else db
+        if peak_db > db + 1.5:
+            parts.append(_("Signal {db:.1f} dBFS, {s_unit}, peak {peak_s}").format(
+                db=db, s_unit=s_meter(db), peak_s=s_meter(peak_db)
+            ))
+        else:
+            parts.append(_("Signal {db:.1f} dBFS, {s_unit}").format(
+                db=db, s_unit=s_meter(db)
+            ))
         demod = pipeline.demodulator if pipeline else None
         if self._settings.mode == "WFM" and demod is not None:
             stereo = getattr(demod, "stereo_detected", False)
@@ -1203,6 +1265,16 @@ class MainWindow(wx.Frame):
             ctcss = getattr(demod, "ctcss_tone", None)
             if ctcss is not None:
                 parts.append(_("CTCSS {tone:.1f} Hz").format(tone=ctcss))
+        if self._vfo.has_tx_offset():
+            parts.append(_("TX {freq}").format(freq=fmt_freq(self._vfo.tx_frequency())))
+        if self._settings.dnr_enabled:
+            parts.append(_("DNR"))
+        if self._settings.notch_mode != "off":
+            notch_lbl = dict(NOTCH_MODE_CHOICES).get(self._settings.notch_mode, self._settings.notch_mode)
+            parts.append(_("Notch {mode}").format(mode=_(notch_lbl)))
+        if self._settings.audio_agc_mode != "off":
+            agc_lbl = dict(AGC_MODE_CHOICES).get(self._settings.audio_agc_mode, self._settings.audio_agc_mode)
+            parts.append(_("AGC {mode}").format(mode=_(agc_lbl)))
         if not self._settings.squelch_enabled:
             parts.append(_("Squelch off"))
         else:
@@ -1225,6 +1297,16 @@ class MainWindow(wx.Frame):
             parts.append(_("REC {filename}").format(
                 filename=os.path.basename(self._recording_path)
             ))
+        if self._iq_recorder.is_recording:
+            parts.append(_("IQ REC {filename}").format(
+                filename=os.path.basename(self._iq_recorder.path)
+            ))
+        if self._radio.iq_playback_path:
+            parts.append(_("IQ Playback {filename}").format(
+                filename=os.path.basename(self._radio.iq_playback_path)
+            ))
+        if self._rigctld is not None and self._rigctld.is_running:
+            parts.append(_("CAT :{port}").format(port=self._rigctld.port))
         return ", ".join(parts)
 
     def _refresh_status_bar(self) -> None:
@@ -1240,17 +1322,185 @@ class MainWindow(wx.Frame):
         speech.output(self._build_status_report())
 
     def _announce_signal(self) -> None:
-        """Speak just the signal level (D key)."""
+        """Speak just the signal level and 3 s peak hold (D key)."""
         if not self._radio.running:
             speech.output(_("Radio not running."))
             return
         db = self._audio.signal_db
-        speech.output(_("{db:.1f} dBFS, {s_unit}").format(
-            db=db, s_unit=s_meter(db)
-        ))
+        pipeline = self._radio.pipeline
+        peak_db = pipeline.peak_signal_db if pipeline is not None else db
+        if peak_db > db + 1.5:
+            speech.output(_("{db:.1f} dBFS, {s_unit}, peak {peak_s}").format(
+                db=db, s_unit=s_meter(db), peak_s=s_meter(peak_db)
+            ))
+        else:
+            speech.output(_("{db:.1f} dBFS, {s_unit}").format(
+                db=db, s_unit=s_meter(db)
+            ))
 
     # ==================================================================
-    # Recording
+    # Dual VFO A/B, Split, Repeater Offset, and Audio DSP FX (Phase 2)
+    # ==================================================================
+
+    def _refresh_vfo_button(self) -> None:
+        """Show active VFO (A/B) plus Split, Repeater shift, or Reverse tag."""
+        if not hasattr(self, "_vfo_btn"):
+            return
+        tags = []
+        if self._vfo.split:
+            tags.append(_("Split"))
+        elif self._vfo.repeater_shift == "minus":
+            tags.append("-")
+        elif self._vfo.repeater_shift == "plus":
+            tags.append("+")
+        if self._vfo.reverse:
+            tags.append(_("Rev"))
+        suffix = f" ({', '.join(tags)})" if tags else ""
+        self._vfo_btn.SetLabel(_("VFO {vfo}{suffix}").format(
+            vfo=self._vfo.active, suffix=suffix
+        ))
+
+    def _retune_to_vfo_rx(self) -> None:
+        """Tune hardware and display to VfoController.rx_frequency() without altering stored slot."""
+        rx_hz = self._vfo.rx_frequency()
+        self._cursor.reset_offset()
+        self._settings.frequency = rx_hz
+        self._radio.set_frequency(rx_hz)
+        self._freq_ctrl.SetValue(fmt_freq(rx_hz))
+        self._cursor._update_demod_marker()
+
+    def _apply_vfo_slot(self, slot) -> None:
+        """Load a VfoSlot's frequency, mode, and bandwidth into live UI + radio."""
+        self._cursor.reset_offset()
+        if slot.mode in MODES:
+            self._set_mode(slot.mode, announce=False)
+        self._set_bandwidth(slot.bandwidth)
+        self._settings.frequency = slot.frequency
+        self._radio.set_frequency(slot.frequency)
+        self._freq_ctrl.SetValue(fmt_freq(slot.frequency))
+        self._cursor._update_demod_marker()
+        self._refresh_vfo_button()
+        self._update_context_anchor()
+        self._schedule_save()
+
+    def _swap_vfo(self) -> None:
+        """Swap active VFO between A and B (X key)."""
+        slot = self._vfo.swap()
+        self._apply_vfo_slot(slot)
+        speech.output(
+            _("VFO {vfo}, {freq}, {mode}").format(
+                vfo=self._vfo.active,
+                freq=fmt_freq(slot.frequency),
+                mode=slot.mode,
+            )
+        )
+
+    def _copy_vfo(self) -> None:
+        """Copy active VFO to inactive VFO (Shift+X / A=B)."""
+        dst = self._vfo.copy_active_to_inactive()
+        other = "B" if self._vfo.active == "A" else "A"
+        self._schedule_save()
+        speech.output(
+            _("Copied VFO {src} to VFO {dst}, {freq}").format(
+                src=self._vfo.active,
+                dst=other,
+                freq=fmt_freq(dst.frequency),
+            )
+        )
+
+    def _toggle_split(self) -> None:
+        """Toggle Split operation (Shift+P)."""
+        was_rev = self._vfo.reverse
+        enabled = self._vfo.toggle_split()
+        if was_rev and not self._vfo.reverse:
+            self._retune_to_vfo_rx()
+        self._refresh_vfo_button()
+        self._update_context_anchor()
+        self._schedule_save()
+        if enabled:
+            speech.output(
+                _("Split on, RX {rx}, TX {tx}").format(
+                    rx=fmt_freq(self._vfo.rx_frequency()),
+                    tx=fmt_freq(self._vfo.tx_frequency()),
+                )
+            )
+        else:
+            speech.output(_("Split off"))
+
+    def _cycle_repeater_shift(self) -> None:
+        """Cycle repeater shift: Simplex -> Minus (-) -> Plus (+) (Shift+O)."""
+        was_rev = self._vfo.reverse
+        shift = self._vfo.cycle_repeater_shift()
+        if was_rev and not self._vfo.reverse:
+            self._retune_to_vfo_rx()
+        self._refresh_vfo_button()
+        self._update_context_anchor()
+        self._schedule_save()
+        if shift == "simplex":
+            speech.output(_("Repeater shift Simplex"))
+        else:
+            speech.output(
+                _("Repeater shift {shift}, TX {tx}").format(
+                    shift=_(repeater_shift_label(shift)),
+                    tx=fmt_freq(self._vfo.tx_frequency()),
+                )
+            )
+
+    def _toggle_reverse(self) -> None:
+        """Toggle Reverse monitoring to listen on TX frequency (Shift+V)."""
+        if not self._vfo.has_tx_offset():
+            speech.output(_("No split or repeater offset active."))
+            return
+        rev = self._vfo.toggle_reverse()
+        self._retune_to_vfo_rx()
+        self._refresh_vfo_button()
+        self._update_context_anchor()
+        rx_hz = self._vfo.rx_frequency()
+        if rev:
+            speech.output(_("Reverse on, listening {freq}").format(freq=fmt_freq(rx_hz)))
+        else:
+            speech.output(_("Reverse off, listening {freq}").format(freq=fmt_freq(rx_hz)))
+
+    def _toggle_dnr(self) -> None:
+        """Toggle Spectral Digital Noise Reduction (N key)."""
+        self._settings.dnr_enabled = not self._settings.dnr_enabled
+        self._radio.apply_audio_fx()
+        self._schedule_save()
+        speech.output(
+            _("DNR on") if self._settings.dnr_enabled else _("DNR off")
+        )
+
+    def _cycle_notch(self) -> None:
+        """Cycle Audio Notch filter: Off -> Auto -> Manual (Shift+N)."""
+        cur = self._settings.notch_mode
+        idx = NOTCH_MODES.index(cur) if cur in NOTCH_MODES else 0
+        nxt = NOTCH_MODES[(idx + 1) % len(NOTCH_MODES)]
+        self._settings.notch_mode = nxt
+        self._radio.apply_audio_fx()
+        self._schedule_save()
+        lbl = _(dict(NOTCH_MODE_CHOICES).get(nxt, nxt))
+        if nxt == "manual":
+            speech.output(
+                _("Notch {mode}, {hz} Hz").format(
+                    mode=lbl, hz=self._settings.notch_freq_hz
+                )
+            )
+        else:
+            speech.output(_("Notch {mode}").format(mode=lbl))
+
+    def _cycle_audio_agc(self) -> None:
+        """Cycle Audio AGC: Off -> Fast -> Medium -> Slow (A key)."""
+        cur = self._settings.audio_agc_mode
+        idx = AGC_MODES.index(cur) if cur in AGC_MODES else 0
+        nxt = AGC_MODES[(idx + 1) % len(AGC_MODES)]
+        self._settings.audio_agc_mode = nxt
+        self._radio.apply_audio_fx()
+        self._schedule_save()
+        lbl = _(dict(AGC_MODE_CHOICES).get(nxt, nxt))
+        speech.output(_("Audio AGC {mode}").format(mode=lbl))
+
+    # ==================================================================
+    # Recording (Audio & Raw IQ) + Offline IQ Playback
     # ==================================================================
 
     def _toggle_recording(self) -> None:
@@ -1299,6 +1549,194 @@ class MainWindow(wx.Frame):
                     filename=os.path.basename(self._recording_path))
                 if self._recording_path else _("Stopped.")
             )
+
+    def _toggle_iq_recording(self) -> None:
+        """Toggle raw stereo IQ WAV recording with SigMF metadata (Shift+R)."""
+        if self._iq_recorder.is_recording:
+            self._stop_iq_recording(announce=True)
+            return
+        if not self._radio.running or self._radio.pipeline is None:
+            speech.output(_("Start the radio first"))
+            return
+        folder = self._settings.recording_path
+        if not folder or not os.path.isdir(folder):
+            folder = str(Path.home())
+        sr = self._radio.sdr.sample_rate or self._settings.sample_rate
+        fname = make_iq_filename(self._settings.frequency, sr)
+        path = os.path.join(folder, fname)
+        if self._iq_recorder.start(path, sr, self._settings.frequency):
+            self._radio.pipeline.iq_tap = self._iq_recorder.write
+            speech.output(
+                _("IQ recording started: {filename}").format(filename=fname)
+            )
+            self._refresh_status_bar()
+        else:
+            speech.output(_("Could not start IQ recording."))
+
+    def _stop_iq_recording(self, announce: bool = True) -> None:
+        if self._radio.pipeline is not None:
+            self._radio.pipeline.iq_tap = None
+        if self._iq_recorder.is_recording:
+            path = self._iq_recorder.stop()
+            if announce:
+                speech.output(
+                    _("IQ recording stopped: {filename}").format(
+                        filename=os.path.basename(path)
+                    )
+                )
+            self._refresh_status_bar()
+
+    def _open_iq_playback(self) -> None:
+        """Open a recorded stereo IQ WAV file and play it through the DSP pipeline (Ctrl+I)."""
+        default_dir = (
+            self._settings.recording_path
+            if self._settings.recording_path and os.path.isdir(self._settings.recording_path)
+            else str(Path.home())
+        )
+        dlg = wx.FileDialog(
+            self,
+            message=_("Open IQ WAV Recording"),
+            defaultDir=default_dir,
+            wildcard=_("WAV files (*.wav)|*.wav|All files (*.*)|*.*"),
+            style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST,
+        )
+        if dlg.ShowModal() != wx.ID_OK:
+            dlg.Destroy()
+            return
+        path = dlg.GetPath()
+        dlg.Destroy()
+
+        if self._recording_path:
+            self._stop_recording()
+        if self._iq_recorder.is_recording:
+            self._stop_iq_recording(announce=False)
+
+        callbacks = PipelineCallbacks(
+            on_spectrum=lambda s: wx.CallAfter(self._on_spectrum_update, s),
+            on_stereo_change=lambda st: wx.CallAfter(self._on_stereo_change, st),
+            on_rds_station=lambda n: wx.CallAfter(self._on_rds_station, n),
+        )
+        info = self._radio.start_iq_playback(path, callbacks)
+        if info is None:
+            speech.output(_("Could not open IQ recording."))
+            return
+
+        if info.get("center_freq_hz"):
+            cf = int(info["center_freq_hz"])
+            self._vfo.reverse = False
+            self._vfo.update_active(frequency=cf)
+            self._settings.frequency = cf
+            self._freq_ctrl.SetValue(fmt_freq(cf))
+            self._refresh_vfo_button()
+            self._update_context_anchor()
+
+        self._cursor.set_pipeline(self._radio.pipeline)
+        self._start_btn.SetLabel(_("\u25a0 Stop"))
+        self._refresh_status_bar()
+        speech.output(
+            _("Playing IQ recording: {filename}").format(
+                filename=os.path.basename(path)
+            )
+        )
+
+    # ==================================================================
+    # Hamlib rigctld CAT server (Phase 2)
+    # ==================================================================
+
+    def _sync_rigctld(self, announce: bool = False) -> None:
+        """Start, restart, or stop the Hamlib rigctld TCP server per settings."""
+        if self._rigctld is not None:
+            self._rigctld.stop()
+            self._rigctld = None
+
+        if not self._settings.rigctld_enabled:
+            if announce:
+                speech.output(_("CAT server stopped."))
+            self._refresh_status_bar()
+            return
+
+        callbacks = RigctldCallbacks(
+            get_freq=lambda: int(
+                self._cursor.listening_freq()
+                if hasattr(self, "_cursor")
+                else self._settings.frequency
+            ),
+            set_freq=lambda hz: wx.CallAfter(self._cat_set_freq, hz),
+            get_mode=lambda: (self._settings.mode, int(self._settings.bandwidth)),
+            set_mode=lambda mode, bw: wx.CallAfter(self._cat_set_mode, mode, bw),
+            get_vfo=lambda: f"VFO{self._vfo.active}",
+            set_vfo=lambda vfo: wx.CallAfter(self._cat_set_vfo, vfo),
+            get_split=lambda: (
+                self._vfo.split,
+                "VFOB" if self._vfo.active == "A" else "VFOA",
+            ),
+            set_split=lambda enabled, _tx_vfo: wx.CallAfter(self._cat_set_split, enabled),
+            get_split_freq=lambda: int(self._vfo.tx_frequency()),
+            set_split_freq=lambda hz: wx.CallAfter(self._cat_set_split_freq, hz),
+            get_strength_db=lambda: float(self._audio.signal_db),
+        )
+        srv = RigctldServer(
+            callbacks,
+            host=self._settings.rigctld_host,
+            port=self._settings.rigctld_port,
+        )
+        if srv.start():
+            self._rigctld = srv
+            if announce:
+                speech.output(
+                    _("CAT server listening on {host}:{port}").format(
+                        host=srv.host, port=srv.port
+                    )
+                )
+        else:
+            if announce:
+                speech.output(
+                    _("Could not start CAT server on {host}:{port}").format(
+                        host=self._settings.rigctld_host,
+                        port=self._settings.rigctld_port,
+                    )
+                )
+        self._refresh_status_bar()
+
+    def _cat_set_freq(self, hz: int) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        self._cursor.reset_offset()
+        self._tune(int(hz), announce=False)
+
+    def _cat_set_mode(self, mode: str, bw: int) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        if mode in MODES:
+            self._set_mode(mode, announce=False)
+        if bw > 0:
+            self._set_bandwidth(bw)
+        self._schedule_save()
+
+    def _cat_set_vfo(self, vfo: str) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        slot = self._vfo.select(vfo)
+        self._apply_vfo_slot(slot)
+
+    def _cat_set_split(self, enabled: bool) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        was_rev = self._vfo.reverse
+        self._vfo.set_split(enabled)
+        if was_rev and not self._vfo.reverse:
+            self._retune_to_vfo_rx()
+        self._refresh_vfo_button()
+        self._update_context_anchor()
+        self._schedule_save()
+
+    def _cat_set_split_freq(self, hz: int) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        self._vfo.set_tx_frequency(hz)
+        self._refresh_vfo_button()
+        self._update_context_anchor()
+        self._schedule_save()
 
     # ==================================================================
     # Dialog openers
@@ -1485,8 +1923,21 @@ class MainWindow(wx.Frame):
                     scope=scope, n=ch.number, label=ch.label
                 )
             return _("Memory, {scope}").format(scope=scope)
-        return _("VFO, {scene}, {freq}").format(
-            scene=_(st.scene.name), freq=fmt_freq(self._settings.frequency)
+        tags = []
+        if self._vfo.split:
+            tags.append(_("Split"))
+        elif self._vfo.repeater_shift == "minus":
+            tags.append("-")
+        elif self._vfo.repeater_shift == "plus":
+            tags.append("+")
+        if self._vfo.reverse:
+            tags.append(_("Rev"))
+        tag_str = f" ({', '.join(tags)})" if tags else ""
+        return _("VFO {vfo}{tags}, {scene}, {freq}").format(
+            vfo=self._vfo.active,
+            tags=tag_str,
+            scene=_(st.scene.name),
+            freq=fmt_freq(self._settings.frequency),
         )
 
     def _persist_op_state(self) -> None:
@@ -1497,10 +1948,15 @@ class MainWindow(wx.Frame):
         clean exit, which the WinUSB teardown can't always guarantee.
         """
         try:
+            live_rev_freq = self._settings.frequency if self._vfo.reverse else None
+            self._vfo.sync_to_settings(self._settings)
             self._settings.op_mode = self._opstate.mode.value
             self._settings.active_scene = self._opstate.scene.name
             self._settings.active_channel = self._opstate.channel_index
             self._settings.save()
+            if live_rev_freq is not None:
+                # Restore live LO frequency while Reverse is active on screen.
+                self._settings.frequency = live_rev_freq
             self._channels.save()
         except Exception:   # noqa: BLE001
             logger.exception("failed to persist operating state")
@@ -1577,9 +2033,34 @@ class MainWindow(wx.Frame):
 
     def _open_audio_dialog(self) -> None:
         from ui.dialogs.audio_dialog import AudioDialog
-        dlg = AudioDialog(self, self._settings, self._audio)
+        dlg = AudioDialog(
+            self,
+            self._settings,
+            self._audio,
+            on_fx_changed=self._radio.apply_audio_fx,
+        )
         if dlg.ShowModal() == wx.ID_OK:
             self._on_audio_settings_changed(self._settings)
+        dlg.Destroy()
+
+    def _open_repeater_cat_dialog(self) -> None:
+        from ui.dialogs.repeater_cat_dialog import RepeaterCatDialog
+        dlg = RepeaterCatDialog(self, self._settings)
+        if dlg.ShowModal() == wx.ID_OK:
+            was_rev = self._vfo.reverse
+            self._vfo.set_repeater_shift(
+                self._settings.repeater_shift,
+                self._settings.repeater_offset_hz,
+            )
+            self._vfo.set_split(self._settings.vfo_split)
+            if was_rev and not self._vfo.reverse:
+                self._retune_to_vfo_rx()
+            self._refresh_vfo_button()
+            self._update_context_anchor()
+            if dlg.cat_changed:
+                self._sync_rigctld(announce=True)
+            else:
+                speech.output(_("Repeater and CAT settings saved."))
         dlg.Destroy()
 
     def _open_recording_dialog(self) -> None:
@@ -1734,6 +2215,7 @@ class MainWindow(wx.Frame):
     def _on_audio_settings_changed(self, settings: Settings) -> None:
         self._settings = settings
         settings.save()
+        self._radio.apply_audio_fx()
         if self._recording_path:
             self._stop_recording()
         self._audio.stop()
@@ -1790,11 +2272,20 @@ class MainWindow(wx.Frame):
                 self._monitor_timer.Stop()
             except Exception:   # noqa: BLE001
                 pass
+        if self._rigctld is not None:
+            try:
+                self._rigctld.stop()
+            except Exception:   # noqa: BLE001
+                pass
+            self._rigctld = None
         self._scanner.stop()
         self._cursor.stop()
         self._sonification.stop()
         self._stop_recording()
+        self._stop_iq_recording(announce=False)
         self._stop_radio()
+        self._vfo.reverse = False
+        self._vfo.sync_to_settings(self._settings)
         self._settings.op_mode = self._opstate.mode.value
         self._settings.active_scene = self._opstate.scene.name
         self._settings.active_channel = self._opstate.channel_index
