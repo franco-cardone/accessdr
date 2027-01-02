@@ -107,6 +107,27 @@ class Settings:
     step: int = 1_000               # Hz
     freq_unit: str = "auto"
 
+    # Audio DSP FX (DNR, Notch filter, Audio AGC)
+    dnr_enabled: bool = False
+    dnr_strength: float = 0.6       # 0.0 – 1.0
+    notch_mode: str = "off"         # "off" | "auto" | "manual"
+    notch_freq_hz: int = 1_000      # Hz (manual notch target)
+    audio_agc_mode: str = "off"     # "off" | "fast" | "medium" | "slow"
+
+    # VFO A/B, Split, and Repeater Offset (transceiver-ready)
+    active_vfo: str = "A"           # "A" | "B"
+    vfo_b_frequency: int = 145_500_000
+    vfo_b_mode: str = "NFM"
+    vfo_b_bandwidth: int = 12_500
+    vfo_split: bool = False
+    repeater_shift: str = "simplex" # "simplex" | "minus" | "plus"
+    repeater_offset_hz: int = 600_000
+
+    # Hamlib rigctld CAT server
+    rigctld_enabled: bool = False
+    rigctld_host: str = "127.0.0.1"
+    rigctld_port: int = 4532
+
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------

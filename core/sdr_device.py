@@ -52,10 +52,14 @@ class SDRDevice:
     # ------------------------------------------------------------------
 
     def open(self, device_index: int = 0) -> bool:
+        backend = create_backend(self._settings)
+        return self.open_backend(backend, device_index=device_index)
+
+    def open_backend(self, backend: SDRBackend, device_index: int = 0) -> bool:
+        """Open a caller-supplied SDRBackend (e.g. IQFileBackend for offline playback)."""
         if self._backend is not None:
             self.close()
 
-        backend = create_backend(self._settings)
         config = dict(
             centre_freq=self.centre_freq,
             sample_rate=self.sample_rate,

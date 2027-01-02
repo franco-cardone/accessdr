@@ -12,6 +12,7 @@ from typing import Callable, Optional
 
 from config.modes import AUDIO_RATE
 from core.audio import AudioOutput
+from core.dsp.audio_fx import AudioFXChain
 from core.dsp.noise_blanker import NoiseBlanker
 from core.dsp.pipeline import DSPPipeline, PipelineCallbacks
 from core.sdr_device import SDRDevice
@@ -31,6 +32,14 @@ class RadioController:
         self._settings = settings
         self._audio = audio
         self._noise_blanker = noise_blanker
+        self._audio_fx = AudioFXChain(
+            sample_rate=AUDIO_RATE,
+            dnr_enabled=getattr(settings, "dnr_enabled", False),
+            dnr_strength=getattr(settings, "dnr_strength", 0.6),
+            notch_mode=getattr(settings, "notch_mode", "off"),
+            notch_freq_hz=getattr(settings, "notch_freq_hz", 1_000),
+            agc_mode=getattr(settings, "audio_agc_mode", "off"),
+        )
         self._sdr = SDRDevice(chunk_size=settings.sdr_buffer_size, settings=settings)
         self._pipeline: Optional[DSPPipeline] = None
         self._running = False
@@ -46,6 +55,21 @@ class RadioController:
     @property
     def pipeline(self) -> Optional[DSPPipeline]:
         return self._pipeline
+
+    @property
+    def audio_fx(self) -> AudioFXChain:
+        return self._audio_fx
+
+    def apply_audio_fx(self) -> None:
+        """Push current settings for DNR, Notch, and Audio AGC into the live FX chain."""
+        s = self._settings
+        self._audio_fx.configure(
+            dnr_enabled=getattr(s, "dnr_enabled", False),
+            dnr_strength=getattr(s, "dnr_strength", 0.6),
+            notch_mode=getattr(s, "notch_mode", "off"),
+            notch_freq_hz=getattr(s, "notch_freq_hz", 1_000),
+            agc_mode=getattr(s, "audio_agc_mode", "off"),
+        )
 
     @property
     def chunk_size(self) -> int:
@@ -98,6 +122,8 @@ class RadioController:
         self._audio.audio_overruns = 0
         self._noise_blanker.threshold = s.noise_blanker_threshold
         self._noise_blanker.enabled = s.noise_blanker_enabled
+        self.apply_audio_fx()
+        self._audio_fx.reset()
 
         mode = s.mode
         wfm_kw = self.wfm_kwargs() if mode == "WFM" else {}
@@ -121,6 +147,7 @@ class RadioController:
             wfm_kwargs=wfm_kw,
             nfm_kwargs=nfm_kw,
             callbacks=callbacks,
+            audio_fx=self._audio_fx,
         )
 
         # Sync squelch state
@@ -146,12 +173,85 @@ class RadioController:
         self._sdr.start()
         self._audio.start()
 
+        self._iq_playback_path: Optional[str] = None
         self._running = True
         return True
+
+    def start_iq_playback(self, path: str, callbacks: PipelineCallbacks) -> Optional[dict]:
+        """Play back a recorded stereo IQ WAV file through the live DSP pipeline.
+
+        Returns metadata dict ``{"sample_rate": ..., "center_freq_hz": ...}``
+        on success, or ``None`` if the file cannot be opened.
+        """
+        from core.iq_recorder import IQFileBackend
+
+        if self._running:
+            self.stop()
+
+        backend = IQFileBackend(path, loop=True, realtime=True)
+        s = self._settings
+        self._sdr.chunk_size = s.sdr_buffer_size
+        if not self._sdr.open_backend(backend):
+            return None
+
+        sr = backend.sample_rate
+        self._sdr.sample_rate = sr
+        self._audio.audio_underruns = 0
+        self._audio.audio_overruns = 0
+        self._noise_blanker.threshold = s.noise_blanker_threshold
+        self._noise_blanker.enabled = s.noise_blanker_enabled
+        self.apply_audio_fx()
+        self._audio_fx.reset()
+
+        mode = s.mode
+        wfm_kw = self.wfm_kwargs() if mode == "WFM" else {}
+        nfm_kw = self.nfm_kwargs() if mode == "NFM" else {}
+        callbacks.noise_db_setter = (
+            lambda db: setattr(self._audio, "noise_db", db))
+        callbacks.auto_squelch_threshold_setter = (
+            lambda db: setattr(self._audio, "auto_squelch_threshold", db))
+
+        self._pipeline = DSPPipeline(
+            sample_rate=sr,
+            chunk_size=self._sdr.chunk_size,
+            mode=mode,
+            noise_blanker=self._noise_blanker,
+            audio_write=self._audio.write,
+            signal_db_setter=lambda db: setattr(self._audio, "signal_db", db),
+            audio_underruns_getter=lambda: self._audio.audio_underruns,
+            audio_overruns_getter=lambda: self._audio.audio_overruns,
+            fft_size=s.fft_size,
+            wfm_kwargs=wfm_kw,
+            nfm_kwargs=nfm_kw,
+            callbacks=callbacks,
+            audio_fx=self._audio_fx,
+        )
+
+        self._audio.squelch_enabled = s.squelch_enabled
+        self._audio.current_mode = mode
+        self._pipeline.set_squelch_sensitivity(s.squelch_sensitivity)
+
+        self._sdr.on_samples = self._pipeline.process
+        self._sdr.start()
+        self._audio.start()
+
+        self._iq_playback_path = path
+        self._running = True
+        return {
+            "sample_rate": sr,
+            "center_freq_hz": backend.center_freq_hz,
+        }
+
+    @property
+    def iq_playback_path(self) -> Optional[str]:
+        return getattr(self, "_iq_playback_path", None)
 
     def stop(self) -> None:
         """Stop capture, close SDR, stop audio, destroy pipeline."""
         self._running = False
+        self._iq_playback_path = None
+        if self._pipeline is not None:
+            self._pipeline.iq_tap = None
         self._sdr.stop()
         self._sdr.on_samples = None
         self._sdr.close()

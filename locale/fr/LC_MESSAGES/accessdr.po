@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: accessdr 0.5.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2027-01-02 15:54+0000\n"
+"POT-Creation-Date: 2027-01-02 16:06+0000\n"
 "PO-Revision-Date: 2026-05-24 18:23+0200\n"
 "Last-Translator: Michel Such <michel.such@free.fr>\n"
 "Language: fr\n"
@@ -245,16 +245,16 @@ msgstr "Mes canaux"
 msgid "De-emphasis"
 msgstr "Désaccentuation"
 
-#: config/mode_params.py:30 config/mode_params.py:32 ui/dialogs/rf_dialog.py:25
+#: config/mode_params.py:30 config/mode_params.py:32 core/dsp/audio_fx.py:22 ui/dialogs/rf_dialog.py:25
 #: ui/dialogs/rf_dialog.py:151 ui/formatting.py:48 ui/formatting.py:81
 msgid "Auto"
 msgstr "Auto"
 
-#: config/mode_params.py:31 config/mode_params.py:32 ui/main_window.py:1192
+#: config/mode_params.py:31 config/mode_params.py:32 ui/main_window.py:1254
 msgid "Stereo"
 msgstr "Stéréo"
 
-#: config/mode_params.py:32 ui/main_window.py:1192
+#: config/mode_params.py:32 ui/main_window.py:1254
 msgid "Mono"
 msgstr "Mono"
 
@@ -422,6 +422,39 @@ msgstr "Détection automatique (selon le système)"
 msgid "Free / Full Range"
 msgstr "Libre / Plage complète"
 
+#: core/vfo_state.py:26 core/vfo_state.py:36
+msgid "Simplex"
+msgstr "Simplex"
+
+#: core/vfo_state.py:27
+msgid "Minus (-)"
+msgstr "Négatif (-)"
+
+#: core/vfo_state.py:28
+msgid "Plus (+)"
+msgstr "Positif (+)"
+
+#: core/dsp/audio_fx.py:21 core/dsp/audio_fx.py:28 ui/dialogs/mode_settings_dialog.py:86
+#: ui/dialogs/rf_dialog.py:36 ui/main_window.py:305 ui/main_window.py:456 ui/main_window.py:947
+msgid "Off"
+msgstr "Désactivé"
+
+#: core/dsp/audio_fx.py:23
+msgid "Manual"
+msgstr "Manuel"
+
+#: core/dsp/audio_fx.py:29
+msgid "Fast"
+msgstr "Rapide"
+
+#: core/dsp/audio_fx.py:30
+msgid "Medium"
+msgstr "Moyen"
+
+#: core/dsp/audio_fx.py:31
+msgid "Slow"
+msgstr "Lent"
+
 #: core/dsp/rds.py:57
 msgid "News"
 msgstr "Actualités"
@@ -538,6 +571,13 @@ msgstr "Test"
 msgid "Emergency"
 msgstr "Urgence"
 
+#: tests/test_regions_i18n.py:184 tests/test_regions_i18n.py:185 ui/dialogs/scanner_dialog.py:275
+#, python-brace-format
+msgid "{count} channel."
+msgid_plural "{count} channels."
+msgstr[0] "{count} canal."
+msgstr[1] "{count} canaux."
+
 #: ui/colormaps.py:59
 msgid "Grayscale"
 msgstr "Niveaux de gris"
@@ -572,545 +612,722 @@ msgstr "Valeur de fréquence"
 msgid "&Unit:"
 msgstr "&Unité :"
 
-#: ui/dialogs/scanner_dialog.py:319 ui/frequency_input.py:268 ui/panels/channels_panel.py:301
-#: ui/panels/scenes_panel.py:300
+#: ui/dialogs/repeater_cat_dialog.py:138 ui/dialogs/scanner_dialog.py:319 ui/frequency_input.py:268
+#: ui/panels/channels_panel.py:301 ui/panels/scenes_panel.py:300
 msgid "Invalid frequency."
 msgstr "Fréquence invalide."
 
-#: ui/main_window.py:61
+#: ui/main_window.py:70
 msgid "AccessDR Main Window"
 msgstr "Fenêtre principale d'AccessDR"
 
-#: ui/main_window.py:181
+#: ui/main_window.py:196
 msgid "E&xit\tAlt+F4"
 msgstr "&Quitter\tAlt+F4"
 
-#: ui/main_window.py:182
+#: ui/main_window.py:197
 msgid "&File"
 msgstr "&Fichier"
 
-#: ui/main_window.py:186
+#: ui/main_window.py:201
 msgid "&Enter Frequency…\tCtrl+Q"
 msgstr "&Entrez la Fréquence…\tCtrl+Q"
 
-#: ui/main_window.py:187
+#: ui/main_window.py:202
 msgid "&Bands…\tCtrl+Shift+B"
 msgstr "&Bandes…\tCtrl+Shift+B"
 
-#: ui/main_window.py:188
+#: ui/main_window.py:203
 msgid "Sca&nner…\tCtrl+N"
 msgstr "Sca&nner…\tCtrl+N"
 
-#: ui/main_window.py:192
+#: ui/main_window.py:205
+msgid "Record &IQ\tShift+R"
+msgstr "Enregistrer &IQ\tShift+R"
+
+#: ui/main_window.py:206
+msgid "&Play IQ Recording…\tCtrl+I"
+msgstr "&Lire un enregistrement IQ…\tCtrl+I"
+
+#: ui/main_window.py:212
 msgid "&Radio"
 msgstr "&Radio"
 
-#: ui/main_window.py:196
+#: ui/main_window.py:216
 msgid "&RF Settings…\tCtrl+R"
 msgstr "Paramètres &RF…\tCtrl+R"
 
-#: ui/main_window.py:197
+#: ui/main_window.py:217
 msgid "&Spectrum Settings…\tCtrl+S"
 msgstr "Paramètres du &Spectre…\tCtrl+S"
 
-#: ui/main_window.py:198
+#: ui/main_window.py:218
 msgid "&Audio Settings…\tCtrl+D"
 msgstr "Paramètres &Audio…\tCtrl+D"
 
-#: ui/main_window.py:199
+#: ui/main_window.py:219
 msgid "R&ecording Settings…\tCtrl+E"
 msgstr "Paramètres d'&Enregistrement…\tCtrl+E"
 
-#: ui/main_window.py:201
+#: ui/main_window.py:221
 msgid "&Language && Region…\tCtrl+L"
 msgstr "&Langue && Région…\tCtrl+L"
 
-#: ui/main_window.py:202
+#: ui/main_window.py:222
+msgid "Re&peater && CAT Control…\tCtrl+K"
+msgstr "Re&lais et contrôle CAT…\tCtrl+K"
+
+#: ui/main_window.py:223
 msgid "Remote SD&R…\tCtrl+G"
 msgstr "SD&R Distant…\tCtrl+G"
 
-#: ui/main_window.py:209
+#: ui/main_window.py:231
 msgid "&Options"
 msgstr "&Options"
 
-#: ui/main_window.py:215
+#: ui/main_window.py:237
 msgid "&User Guide…\tCtrl+H"
 msgstr "Guide de l'&Utilisateur…\tCtrl+H"
 
-#: ui/main_window.py:216
+#: ui/main_window.py:238
 msgid "&Keyboard Shortcuts…\tF1"
 msgstr "Raccourcis &Clavier…\tF1"
 
-#: ui/main_window.py:217
+#: ui/main_window.py:239
 msgid "Check for &Updates…"
 msgstr "Vérifier les &mises à jour…"
 
-#: ui/main_window.py:219
+#: ui/main_window.py:241
 msgid "&About AccessDR"
 msgstr "&À propos d'AccessDR"
 
-#: ui/main_window.py:222
+#: ui/main_window.py:244
 msgid "&Help"
 msgstr "&Aide"
 
-#: ui/main_window.py:241 ui/main_window.py:761
+#: ui/main_window.py:263 ui/main_window.py:799
 msgid "▶ Start"
 msgstr "▶ Démarrage"
 
-#: ui/main_window.py:241
+#: ui/main_window.py:263
 msgid "Start radio"
 msgstr "Démarrer la radio"
 
-#: ui/main_window.py:247
+#: ui/main_window.py:269
 msgid "Volume:"
 msgstr "Volume:"
 
-#: ui/main_window.py:251
+#: ui/main_window.py:273
 msgid "Volume slider"
 msgstr "Curseur de volume"
 
-#: ui/main_window.py:255
+#: ui/main_window.py:277
 msgid "Mute (F3)"
 msgstr "Muet (F3)"
 
-#: ui/main_window.py:255
+#: ui/main_window.py:277
 msgid "Mute toggle"
 msgstr "Activer/désactiver le mode muet"
 
-#: ui/main_window.py:262
+#: ui/main_window.py:284
 msgid "Squelch:"
 msgstr "Squelch :"
 
-#: ui/main_window.py:266
+#: ui/main_window.py:288
 msgid "Squelch sensitivity slider"
 msgstr "Curseur de sensibilité du squelch"
 
-#: ui/main_window.py:272
+#: ui/main_window.py:294
 msgid "Squelch sensitivity display"
 msgstr "Affichage de la sensibilité du squelch"
 
-#: ui/main_window.py:276
+#: ui/main_window.py:298
 msgid "Off (Ctrl+Shift+A)"
 msgstr "Désactivé (Ctrl+Shift+A)"
 
-#: ui/main_window.py:276
+#: ui/main_window.py:298
 msgid "Squelch off toggle"
 msgstr "Désactiver le squelch"
 
-#: ui/dialogs/mode_settings_dialog.py:86 ui/dialogs/rf_dialog.py:36 ui/main_window.py:283
-#: ui/main_window.py:428 ui/main_window.py:904
-msgid "Off"
-msgstr "Désactivé"
-
-#: ui/main_window.py:290
+#: ui/main_window.py:312
 msgid "Main controls panel"
 msgstr "Panneau des commandes principales"
 
-#: ui/main_window.py:295
+#: ui/main_window.py:317
 msgid "Workspace"
 msgstr "Espace de travail"
 
-#: ui/dialogs/accessible_help.py:170 ui/main_window.py:303
+#: ui/dialogs/accessible_help.py:181 ui/main_window.py:325
 msgid "Channels"
 msgstr "Canaux"
 
-#: ui/main_window.py:310 ui/main_window.py:960
+#: ui/main_window.py:332 ui/main_window.py:1003
 msgid "Start Sweep (Ctrl+F5)"
 msgstr "Démarrer le Balayage (Ctrl+F5)"
 
-#: ui/dialogs/accessible_help.py:154 ui/main_window.py:310
+#: ui/dialogs/accessible_help.py:164 ui/main_window.py:332
 msgid "Toggle continuous sweep"
 msgstr "Activer/désactiver le balayage en continu"
 
-#: ui/main_window.py:326
+#: ui/main_window.py:348
 msgid "VFO panel"
 msgstr "Panneau VFO"
 
-#: ui/main_window.py:332
+#: ui/main_window.py:354
 msgid "Select band"
 msgstr "Sélectionner une bande"
 
-#: ui/main_window.py:340 ui/panels/channels_panel.py:104
+#: ui/main_window.py:358
+msgid "Active VFO, press to swap A and B"
+msgstr "VFO actif, appuyez pour permuter A et B"
+
+#: ui/main_window.py:368 ui/panels/channels_panel.py:104
 msgid "Frequency:"
 msgstr "Fréquence:"
 
-#: ui/main_window.py:343
+#: ui/main_window.py:371
 msgid "Frequency display"
 msgstr "Affichage de la fréquence"
 
-#: ui/main_window.py:346
+#: ui/main_window.py:374
 msgid "Tune up"
 msgstr "Augmenter la fréquence"
 
-#: ui/main_window.py:347
+#: ui/main_window.py:375
 msgid "Tune down"
 msgstr "Diminuer la fréquence"
 
-#: ui/main_window.py:361
+#: ui/main_window.py:389
 msgid "Step:"
 msgstr "Pas:"
 
-#: ui/main_window.py:363
+#: ui/main_window.py:391
 msgid "Tuning step"
 msgstr "Pas d'accord"
 
-#: ui/main_window.py:368
+#: ui/main_window.py:396
 msgid "Unit:"
 msgstr "Unité :"
 
-#: ui/dialogs/general_dialog.py:93 ui/main_window.py:372
+#: ui/dialogs/general_dialog.py:93 ui/main_window.py:400
 msgid "Frequency display unit"
 msgstr "Unité d'affichage de la fréquence"
 
-#: ui/main_window.py:392 ui/panels/channels_panel.py:112 ui/panels/scenes_panel.py:106
+#: ui/main_window.py:420 ui/panels/channels_panel.py:112 ui/panels/scenes_panel.py:106
 msgid "Modulation:"
 msgstr "Modulation :"
 
-#: ui/main_window.py:393 ui/panels/channels_panel.py:85
+#: ui/main_window.py:421 ui/panels/channels_panel.py:85
 msgid "Modulation"
 msgstr "Modulation"
 
-#: ui/main_window.py:396 ui/panels/channels_panel.py:117 ui/panels/scenes_panel.py:111
+#: ui/main_window.py:424 ui/panels/channels_panel.py:117 ui/panels/scenes_panel.py:111
 msgid "Settings…"
 msgstr "Paramètres…"
 
-#: ui/dialogs/mode_settings_dialog.py:31 ui/main_window.py:396
+#: ui/dialogs/mode_settings_dialog.py:31 ui/main_window.py:424
 msgid "Modulation settings"
 msgstr "Paramètres de modulation"
 
-#: ui/main_window.py:398 ui/panels/channels_panel.py:123 ui/panels/scenes_panel.py:117
+#: ui/main_window.py:426 ui/panels/channels_panel.py:123 ui/panels/scenes_panel.py:117
 msgid "Bandwidth:"
 msgstr "Largeur de bande :"
 
-#: ui/main_window.py:399
+#: ui/main_window.py:427
 msgid "Filter bandwidth"
 msgstr "Largeur de bande du filtre"
 
-#: ui/main_window.py:407
+#: ui/main_window.py:435
 msgid "VFO"
 msgstr "VFO"
 
-#: ui/main_window.py:410
+#: ui/main_window.py:438
 msgid "Status bar"
 msgstr "Barre d'état"
 
-#: ui/main_window.py:411 ui/main_window.py:1619
+#: ui/main_window.py:439 ui/main_window.py:2100
 msgid "Ready — no device connected."
 msgstr "Prêt — Aucun périphérique connecté."
 
-#: ui/main_window.py:467
+#: ui/main_window.py:498
 msgid "Tune to Frequency"
 msgstr "Accorder à la Fréquence"
 
-#: ui/main_window.py:468
+#: ui/main_window.py:499
 msgid "&Frequency:"
 msgstr "&Fréquence :"
 
-#: ui/main_window.py:480
+#: ui/main_window.py:511
 msgid "Set Listening Frequency"
 msgstr "Définir la fréquence d'écoute"
 
-#: ui/main_window.py:481
+#: ui/main_window.py:512
 msgid "&Listening frequency:"
 msgstr "Fréquence d'&écoute :"
 
-#: ui/main_window.py:488 ui/main_window.py:1061 ui/main_window.py:1221
+#: ui/main_window.py:519 ui/main_window.py:1106 ui/main_window.py:1293
 #, python-brace-format
 msgid "Listening {freq}"
 msgstr "À l'écoute de {freq}"
 
-#: ui/main_window.py:496 ui/main_window.py:503
+#: ui/main_window.py:527 ui/main_window.py:534
 #, python-brace-format
 msgid "Step {step}"
 msgstr "Pas {step}"
 
-#: ui/main_window.py:533 ui/main_window.py:1395
+#: ui/main_window.py:564 ui/main_window.py:1833
 #, python-brace-format
 msgid "Display unit {unit}, {freq}"
 msgstr "Unité d'affichage {unit}, {freq}"
 
-#: ui/main_window.py:573 ui/main_window.py:593
+#: ui/main_window.py:605 ui/main_window.py:628
 #, python-brace-format
 msgid "Modulation {mode}"
 msgstr "Modulation {mode}"
 
-#: ui/main_window.py:581
+#: ui/main_window.py:614
 #, python-brace-format
 msgid "Bandwidth {bw}"
 msgstr "Largeur de bande {bw}"
 
-#: ui/main_window.py:630
+#: ui/main_window.py:665
 #, python-brace-format
 msgid "{mode} settings applied."
 msgstr "Paramètres {mode} appliqués."
 
-#: ui/main_window.py:662
+#: ui/main_window.py:698
 #, python-brace-format
 msgid "Band edge, {freq}"
 msgstr "Limite de bande, {freq}"
 
-#: ui/main_window.py:667
+#: ui/main_window.py:703
 msgid "No channels in this map."
 msgstr "Aucun canal dans cette carte."
 
-#: ui/main_window.py:687
+#: ui/main_window.py:723
 #, python-brace-format
 msgid "Channel {n}, {label}, {freq}"
 msgstr "Canal {n}, {label}, {freq}"
 
-#: ui/main_window.py:711
+#: ui/main_window.py:747
 #, python-brace-format
 msgid "Band {name}"
 msgstr "Bande {name}"
 
-#: ui/main_window.py:716
+#: ui/main_window.py:752
 msgid "Bands are available in VFO mode."
 msgstr "Les bandes sont disponibles en mode VFO."
 
-#: ui/main_window.py:745
+#: ui/main_window.py:781
 msgid "Could not open SDR device."
 msgstr "Impossible d'ouvrir le périphérique SDR."
 
-#: ui/main_window.py:748
+#: ui/main_window.py:784 ui/main_window.py:1634
 msgid "■ Stop"
 msgstr "■ Stop"
 
-#: ui/main_window.py:749
+#: ui/main_window.py:785
 #, python-brace-format
 msgid "Receiving — {freq}"
 msgstr "Réception sur — {freq}"
 
-#: ui/main_window.py:752
+#: ui/main_window.py:788
 #, python-brace-format
 msgid " [Remote: {name}]"
 msgstr " [Distant : {name}]"
 
-#: ui/main_window.py:754
+#: ui/main_window.py:790
 msgid "Radio started."
 msgstr "Radio démarrée."
 
-#: ui/dialogs/scanner_dialog.py:382 ui/main_window.py:762 ui/main_window.py:1300
+#: ui/dialogs/scanner_dialog.py:382 ui/main_window.py:800 ui/main_window.py:1550
 msgid "Stopped."
 msgstr "Arrêtée."
 
-#: ui/main_window.py:763
+#: ui/main_window.py:801
 msgid "Radio stopped."
 msgstr "Radio arrêtée."
 
-#: ui/main_window.py:779 ui/main_window.py:1195
+#: ui/main_window.py:817 ui/main_window.py:1257
 #, python-brace-format
 msgid "RDS: {name}"
 msgstr "RDS: {name}"
 
-#: ui/main_window.py:810
+#: ui/main_window.py:853
 #, python-brace-format
 msgid "Spectrum {start} to {end}"
 msgstr "Spectre de {start} à {end}"
 
-#: ui/main_window.py:821
+#: ui/main_window.py:864
 #, python-brace-format
 msgid "Signal {s_unit}, {db:.0f} dBFS"
 msgstr "Signal {s_unit}, {db:.0f} dBFS"
 
-#: ui/main_window.py:836 ui/main_window.py:865
+#: ui/main_window.py:879 ui/main_window.py:908
 #, python-brace-format
 msgid "Volume {v} percent"
 msgstr "Volume {v} pourcent"
 
-#: ui/main_window.py:842 ui/main_window.py:1150 ui/main_window.py:1216
+#: ui/main_window.py:885 ui/main_window.py:1206 ui/main_window.py:1288
 msgid "Muted"
 msgstr "Son désactivé"
 
-#: ui/main_window.py:842 ui/main_window.py:1150
+#: ui/main_window.py:885 ui/main_window.py:1206
 msgid "Unmuted"
 msgstr "Son activé"
 
-#: ui/main_window.py:856
+#: ui/main_window.py:899
 #, python-brace-format
 msgid "Squelch {val}"
 msgstr "Squelch {val}"
 
-#: ui/main_window.py:870 ui/main_window.py:1238 ui/main_window.py:1245
+#: ui/main_window.py:913 ui/main_window.py:1320 ui/main_window.py:1327
 msgid "Radio not running."
 msgstr "La radio n'est pas active."
 
-#: ui/main_window.py:874
+#: ui/main_window.py:917
 msgid "No valid gains."
 msgstr "Aucun gain valide."
 
-#: ui/main_window.py:885
+#: ui/main_window.py:928
 #, python-brace-format
 msgid "Gain {g} dB"
 msgstr "Gain {g} dB"
 
-#: ui/main_window.py:901
+#: ui/main_window.py:944
 msgid "Squelch on"
 msgstr "Squelch activé"
 
-#: ui/main_window.py:905 ui/main_window.py:1207
+#: ui/main_window.py:948 ui/main_window.py:1279
 msgid "Squelch off"
 msgstr "Squelch désactivé"
 
-#: ui/main_window.py:919
+#: ui/main_window.py:962
 msgid "Monitor"
 msgstr "Moniteur"
 
-#: ui/main_window.py:943
+#: ui/main_window.py:986
 msgid "Noise blanker on"
 msgstr "Atténuateur de bruit activé"
 
-#: ui/main_window.py:944
+#: ui/main_window.py:987
 msgid "Noise blanker off"
 msgstr "Atténuateur de bruit désactivé"
 
-#: ui/main_window.py:961
+#: ui/main_window.py:1004
 msgid "Continuous sweep stopped."
 msgstr "Balayage en continu arrêté."
 
-#: ui/main_window.py:965 ui/main_window.py:1158 ui/spectrum_controller.py:121
+#: ui/main_window.py:1008 ui/main_window.py:1214 ui/spectrum_controller.py:121
 msgid "No spectrum data yet."
 msgstr "Pas encore de données de spectre."
 
-#: ui/main_window.py:975
+#: ui/main_window.py:1018
 msgid "Stop Sweep (Ctrl+F5)"
 msgstr "Arrêter le Balayage (Ctrl+F5)"
 
-#: ui/main_window.py:976
+#: ui/main_window.py:1019
 msgid "Continuous sweep started."
 msgstr "Balayage en continu démarré."
 
-#: ui/main_window.py:1022
+#: ui/main_window.py:1065
 msgid "Modulation selection cancelled."
 msgstr "Sélection de la modulation annulée."
 
-#: ui/main_window.py:1060
+#: ui/main_window.py:1105
 #, python-brace-format
 msgid "LO {freq}"
 msgstr "LO {freq}"
 
-#: ui/main_window.py:1154
+#: ui/main_window.py:1210
 msgid "Select modulation."
 msgstr "Choisir la modulation."
 
-#: ui/main_window.py:1166
+#: ui/main_window.py:1222
 msgid "Sonification snapshot."
 msgstr "Instantané du rendu sonore."
 
-#: ui/main_window.py:1170
+#: ui/main_window.py:1226
 msgid "on"
 msgstr "activé"
 
-#: ui/main_window.py:1170
+#: ui/main_window.py:1226
 msgid "off"
 msgstr "désactivé"
 
-#: ui/main_window.py:1171
+#: ui/main_window.py:1227
 #, python-brace-format
 msgid "Demod follows cursor {state}"
 msgstr "La démodulation suit le curseur {state}"
 
-#: ui/main_window.py:1185
+#: ui/main_window.py:1244
+#, python-brace-format
+msgid "Signal {db:.1f} dBFS, {s_unit}, peak {peak_s}"
+msgstr "Signal {db:.1f} dBFS, {s_unit}, pic {peak_s}"
+
+#: ui/main_window.py:1248
 #, python-brace-format
 msgid "Signal {db:.1f} dBFS, {s_unit}"
 msgstr "Signal {db:.1f} dBFS, {s_unit}"
 
-#: ui/main_window.py:1205
+#: ui/main_window.py:1267
 #, python-brace-format
 msgid "CTCSS {tone:.1f} Hz"
 msgstr "CTCSS {tone:.1f} Hz"
 
-#: ui/main_window.py:1210
+#: ui/main_window.py:1269
+#, python-brace-format
+msgid "TX {freq}"
+msgstr "TX {freq}"
+
+#: ui/main_window.py:1271
+msgid "DNR"
+msgstr "DNR"
+
+#: ui/main_window.py:1274 ui/main_window.py:1489
+#, python-brace-format
+msgid "Notch {mode}"
+msgstr "Filtre notch {mode}"
+
+#: ui/main_window.py:1277
+#, python-brace-format
+msgid "AGC {mode}"
+msgstr "AGC {mode}"
+
+#: ui/main_window.py:1282
 msgid "Squelch open"
 msgstr "Squelch ouvert"
 
-#: ui/main_window.py:1210
+#: ui/main_window.py:1282
 msgid "Squelch closed"
 msgstr "Squelch fermé"
 
-#: ui/main_window.py:1213
+#: ui/main_window.py:1285
 #, python-brace-format
 msgid "Sensitivity {s}"
 msgstr "Sensibilité {s}"
 
-#: ui/main_window.py:1218
+#: ui/main_window.py:1290
 #, python-brace-format
 msgid "Offset {khz:+.1f} kHz"
 msgstr "Décalage {khz:+.1f} kHz"
 
-#: ui/main_window.py:1225 ui/main_window.py:1298
+#: ui/main_window.py:1297 ui/main_window.py:1548
 #, python-brace-format
 msgid "REC {filename}"
 msgstr "ENR {filename}"
 
-#: ui/main_window.py:1248
+#: ui/main_window.py:1301
+#, python-brace-format
+msgid "IQ REC {filename}"
+msgstr "ENR IQ {filename}"
+
+#: ui/main_window.py:1305
+#, python-brace-format
+msgid "IQ Playback {filename}"
+msgstr "Lecture IQ {filename}"
+
+#: ui/main_window.py:1309
+#, python-brace-format
+msgid "CAT :{port}"
+msgstr "CAT :{port}"
+
+#: ui/main_window.py:1333
+#, python-brace-format
+msgid "{db:.1f} dBFS, {s_unit}, peak {peak_s}"
+msgstr "{db:.1f} dBFS, {s_unit}, pic {peak_s}"
+
+#: ui/main_window.py:1337
 #, python-brace-format
 msgid "{db:.1f} dBFS, {s_unit}"
 msgstr "{db:.1f} dBFS, {s_unit}"
 
-#: ui/main_window.py:1276
+#: ui/main_window.py:1351 ui/main_window.py:1928
+msgid "Split"
+msgstr "Split"
+
+#: ui/main_window.py:1357 ui/main_window.py:1934
+msgid "Rev"
+msgstr "Inv"
+
+#: ui/main_window.py:1359
+#, python-brace-format
+msgid "VFO {vfo}{suffix}"
+msgstr "VFO {vfo}{suffix}"
+
+#: ui/main_window.py:1391
+#, python-brace-format
+msgid "VFO {vfo}, {freq}, {mode}"
+msgstr "VFO {vfo}, {freq}, {mode}"
+
+#: ui/main_window.py:1404
+#, python-brace-format
+msgid "Copied VFO {src} to VFO {dst}, {freq}"
+msgstr "VFO {src} copié vers VFO {dst}, {freq}"
+
+#: ui/main_window.py:1422
+#, python-brace-format
+msgid "Split on, RX {rx}, TX {tx}"
+msgstr "Split activé, RX {rx}, TX {tx}"
+
+#: ui/main_window.py:1428
+msgid "Split off"
+msgstr "Split désactivé"
+
+#: ui/main_window.py:1440
+msgid "Repeater shift Simplex"
+msgstr "Décalage relais Simplex"
+
+#: ui/main_window.py:1443
+#, python-brace-format
+msgid "Repeater shift {shift}, TX {tx}"
+msgstr "Décalage relais {shift}, TX {tx}"
+
+#: ui/main_window.py:1452
+msgid "No split or repeater offset active."
+msgstr "Aucun mode Split ni décalage relais actif."
+
+#: ui/main_window.py:1460
+#, python-brace-format
+msgid "Reverse on, listening {freq}"
+msgstr "Inversion activée, écoute sur {freq}"
+
+#: ui/main_window.py:1462
+#, python-brace-format
+msgid "Reverse off, listening {freq}"
+msgstr "Inversion désactivée, écoute sur {freq}"
+
+#: ui/main_window.py:1470
+msgid "DNR on"
+msgstr "DNR activé"
+
+#: ui/main_window.py:1470
+msgid "DNR off"
+msgstr "DNR désactivé"
+
+#: ui/main_window.py:1484
+#, python-brace-format
+msgid "Notch {mode}, {hz} Hz"
+msgstr "Filtre notch {mode}, {hz} Hz"
+
+#: ui/main_window.py:1500
+#, python-brace-format
+msgid "Audio AGC {mode}"
+msgstr "AGC audio {mode}"
+
+#: ui/main_window.py:1526
 #, python-brace-format
 msgid "Recording started: {filename}"
 msgstr "Enregistrement démarré : {filename}"
 
-#: ui/main_window.py:1280
+#: ui/main_window.py:1530
 msgid "Could not start recording."
 msgstr "Impossible de démarrer l'enregistrement."
 
-#: ui/main_window.py:1287
+#: ui/main_window.py:1537
 #, python-brace-format
 msgid "Recording stopped: {filename}"
 msgstr "Enregistrement arrêté : {filename}"
 
-#: ui/main_window.py:1387
-msgid "Language saved. Restart AccessDR to apply the new language."
-msgstr "Langue enregistrée. Redémarrez AccessDR pour appliquer la nouvelle langue."
-
-#: ui/main_window.py:1390
-msgid "Regional bands and channel maps updated."
-msgstr "Bandes régionales et cartes de canaux mises à jour."
-
-#: ui/main_window.py:1392
-msgid "Radio region updated."
-msgstr "Région radio mise à jour."
-
-#: ui/main_window.py:1412
+#: ui/main_window.py:1559 ui/main_window.py:1850
 msgid "Start the radio first"
 msgstr "Démarrez d'abord la radio"
 
-#: ui/main_window.py:1481
+#: ui/main_window.py:1570
+#, python-brace-format
+msgid "IQ recording started: {filename}"
+msgstr "Enregistrement IQ démarré : {filename}"
+
+#: ui/main_window.py:1574
+msgid "Could not start IQ recording."
+msgstr "Impossible de démarrer l'enregistrement IQ."
+
+#: ui/main_window.py:1583
+#, python-brace-format
+msgid "IQ recording stopped: {filename}"
+msgstr "Enregistrement IQ arrêté : {filename}"
+
+#: ui/main_window.py:1598
+msgid "Open IQ WAV Recording"
+msgstr "Ouvrir un enregistrement WAV IQ"
+
+#: ui/main_window.py:1600
+msgid "WAV files (*.wav)|*.wav|All files (*.*)|*.*"
+msgstr "Fichiers WAV (*.wav)|*.wav|Tous les fichiers (*.*)|*.*"
+
+#: ui/main_window.py:1621
+msgid "Could not open IQ recording."
+msgstr "Impossible d'ouvrir l'enregistrement IQ."
+
+#: ui/main_window.py:1637
+#, python-brace-format
+msgid "Playing IQ recording: {filename}"
+msgstr "Lecture de l'enregistrement IQ : {filename}"
+
+#: ui/main_window.py:1654
+msgid "CAT server stopped."
+msgstr "Serveur CAT arrêté."
+
+#: ui/main_window.py:1687
+#, python-brace-format
+msgid "CAT server listening on {host}:{port}"
+msgstr "Serveur CAT à l'écoute sur {host}:{port}"
+
+#: ui/main_window.py:1694
+#, python-brace-format
+msgid "Could not start CAT server on {host}:{port}"
+msgstr "Impossible de démarrer le serveur CAT sur {host}:{port}"
+
+#: ui/main_window.py:1825
+msgid "Language saved. Restart AccessDR to apply the new language."
+msgstr "Langue enregistrée. Redémarrez AccessDR pour appliquer la nouvelle langue."
+
+#: ui/main_window.py:1828
+msgid "Regional bands and channel maps updated."
+msgstr "Bandes régionales et cartes de canaux mises à jour."
+
+#: ui/main_window.py:1830
+msgid "Radio region updated."
+msgstr "Région radio mise à jour."
+
+#: ui/main_window.py:1919
 msgid "no map"
 msgstr "aucune carte"
 
-#: ui/main_window.py:1484
+#: ui/main_window.py:1922
 #, python-brace-format
 msgid "Memory, {scope}, channel {n}, {label}"
 msgstr "Mémoire, {scope}, canal {n}, {label}"
 
-#: ui/main_window.py:1487
+#: ui/main_window.py:1925
 #, python-brace-format
 msgid "Memory, {scope}"
 msgstr "Mémoire, {scope}"
 
-#: ui/main_window.py:1488
+#: ui/main_window.py:1936
 #, python-brace-format
-msgid "VFO, {scene}, {freq}"
-msgstr "VFO, {scene}, {freq}"
+msgid "VFO {vfo}{tags}, {scene}, {freq}"
+msgstr "VFO {vfo}{tags}, {scene}, {freq}"
 
-#: ui/main_window.py:1520
+#: ui/main_window.py:1976
 #, python-brace-format
 msgid "Band: {name}"
 msgstr "Bande : {name}"
 
-#: ui/main_window.py:1612
+#: ui/main_window.py:2063
+msgid "Repeater and CAT settings saved."
+msgstr "Paramètres relais et CAT enregistrés."
+
+#: ui/main_window.py:2093
 #, python-brace-format
 msgid "Remote: {name} ({host}:{port})"
 msgstr "Distant : {name} ({host}:{port})"
 
-#: ui/main_window.py:1633
+#: ui/main_window.py:2114
 msgid "User guide not found. Run 'invoke build-help' first."
 msgstr "Guide utilisateur non trouvé. Exécutez d'abord 'invoke build-help'."
 
-#: ui/main_window.py:1677
+#: ui/main_window.py:2158
 #, python-brace-format
 msgid ""
 "Could not check for updates:\n"
@@ -1119,19 +1336,19 @@ msgstr ""
 "Impossible de vérifier les mises à jour :\n"
 "{err}"
 
-#: ui/main_window.py:1678
+#: ui/main_window.py:2159
 msgid "Check for Updates"
 msgstr "Vérifier les mises à jour"
 
-#: ui/main_window.py:1684
+#: ui/main_window.py:2165
 msgid "You are running the latest version of AccessDR."
 msgstr "Vous utilisez la dernière version d'AccessDR."
 
-#: ui/main_window.py:1685
+#: ui/main_window.py:2166
 msgid "Up to Date"
 msgstr "À jour"
 
-#: ui/main_window.py:1706
+#: ui/main_window.py:2187
 msgid ""
 "Updates can only be installed in the packaged build of AccessDR. Download it from the project's "
 "releases page."
@@ -1139,21 +1356,21 @@ msgstr ""
 "Les mises à jour ne peuvent être installées que dans la version empaquetée d'AccessDR. "
 "Téléchargez-la depuis la page des versions du projet."
 
-#: ui/main_window.py:1708
+#: ui/main_window.py:2189
 msgid "Update"
 msgstr "Mise à jour"
 
-#: ui/main_window.py:1731
+#: ui/main_window.py:2212
 #, python-brace-format
 msgid "IF bandwidth {bw:.0f} kHz"
 msgstr "Largeur de bande FI {bw:.0f} kHz"
 
-#: ui/main_window.py:1765
+#: ui/main_window.py:2247
 #, python-brace-format
 msgid "SDR error: {msg}"
 msgstr "Erreur SDR: {msg}"
 
-#: ui/main_window.py:1766
+#: ui/main_window.py:2248
 #, python-brace-format
 msgid "Error: {msg}"
 msgstr "Erreur: {msg}"
@@ -1273,221 +1490,306 @@ msgid "Toggle recording"
 msgstr "Activer/désactiver l'enregistrement"
 
 #: ui/dialogs/accessible_help.py:126
+msgid "Toggle raw IQ recording"
+msgstr "Basculer l'enregistrement IQ brut"
+
+#: ui/dialogs/accessible_help.py:127
+msgid "Play IQ recording"
+msgstr "Lire un enregistrement IQ"
+
+#: ui/dialogs/accessible_help.py:128
 msgid "Quit"
 msgstr "Quitter"
 
-#: ui/dialogs/accessible_help.py:128
+#: ui/dialogs/accessible_help.py:130
 msgid "VFO — Tuning"
 msgstr "VFO — Accord"
 
-#: ui/dialogs/accessible_help.py:129
+#: ui/dialogs/accessible_help.py:131
 msgid "Report LO frequency"
 msgstr "Annoncer la fréquence LO"
 
-#: ui/dialogs/accessible_help.py:130
+#: ui/dialogs/accessible_help.py:132
 msgid "Report listening frequency"
 msgstr "Annoncer la fréquence écoutée"
 
-#: ui/dialogs/accessible_help.py:131
+#: ui/dialogs/accessible_help.py:133
 msgid "Enter LO frequency"
 msgstr "Entrez la fréquence LO"
 
-#: ui/dialogs/accessible_help.py:132
+#: ui/dialogs/accessible_help.py:134
 msgid "Enter listening frequency"
 msgstr "Entrez la fréquence à écouter"
 
-#: ui/dialogs/accessible_help.py:133
+#: ui/dialogs/accessible_help.py:135
 msgid "Tune up / down by step"
 msgstr "Augmenter / Diminuer la fréquence d'un pas"
 
-#: ui/dialogs/accessible_help.py:134
+#: ui/dialogs/accessible_help.py:136
 msgid "Tune up / down by 10x step"
 msgstr "Augmenter / Diminuer la fréquence de 10 pas"
 
-#: ui/dialogs/accessible_help.py:135
+#: ui/dialogs/accessible_help.py:137
 msgid "Next / previous step size"
 msgstr "Pas suivant / précédent"
 
-#: ui/dialogs/accessible_help.py:136
+#: ui/dialogs/accessible_help.py:138
 msgid "Cycle frequency display unit"
 msgstr "Changer l'unité d'affichage de la fréquence"
 
-#: ui/dialogs/accessible_help.py:137
+#: ui/dialogs/accessible_help.py:139
+msgid "Swap VFO A / B"
+msgstr "Permuter VFO A / B"
+
+#: ui/dialogs/accessible_help.py:140
+msgid "Copy active VFO to inactive (A=B)"
+msgstr "Copier le VFO actif vers l'inactif (A=B)"
+
+#: ui/dialogs/accessible_help.py:141
+msgid "Toggle Split mode"
+msgstr "Basculer le mode Split"
+
+#: ui/dialogs/accessible_help.py:142
+msgid "Cycle repeater shift (Simplex / - / +)"
+msgstr "Changer le décalage relais (Simplex / - / +)"
+
+#: ui/dialogs/accessible_help.py:143
+msgid "Toggle Reverse (listen on TX frequency)"
+msgstr "Basculer l'inversion (écouter la fréquence TX)"
+
+#: ui/dialogs/accessible_help.py:144
+msgid "Toggle Digital Noise Reduction (DNR)"
+msgstr "Basculer la réduction numérique du bruit (DNR)"
+
+#: ui/dialogs/accessible_help.py:145
+msgid "Cycle Notch filter (Off / Auto / Manual)"
+msgstr "Changer le filtre notch (Désactivé / Auto / Manuel)"
+
+#: ui/dialogs/accessible_help.py:146
+msgid "Cycle Audio AGC (Off / Fast / Medium / Slow)"
+msgstr "Changer l'AGC audio (Désactivé / Rapide / Moyen / Lent)"
+
+#: ui/dialogs/accessible_help.py:147
 msgid "Previous / next band"
 msgstr "Bande précédente / suivante"
 
-#: ui/dialogs/accessible_help.py:139
+#: ui/dialogs/accessible_help.py:149
 msgid "VFO — Modulation (press M, then a letter)"
 msgstr "VFO — Modulation (appuyez sur M, puis sur une lettre)"
 
-#: ui/dialogs/accessible_help.py:140
+#: ui/dialogs/accessible_help.py:150
 msgid "Wide FM"
 msgstr "FM large"
 
-#: ui/dialogs/accessible_help.py:141
+#: ui/dialogs/accessible_help.py:151
 msgid "Narrow FM"
 msgstr "FM étroite"
 
-#: ui/dialogs/accessible_help.py:148
+#: ui/dialogs/accessible_help.py:158
 msgid "VFO — Spectrum and Cursor"
 msgstr "VFO — Spectre et Curseur"
 
-#: ui/dialogs/accessible_help.py:149
+#: ui/dialogs/accessible_help.py:159
 msgid "Speak top peaks"
 msgstr "Annoncer les pics supérieurs"
 
-#: ui/dialogs/accessible_help.py:150
+#: ui/dialogs/accessible_help.py:160
 msgid "Describe spectrum"
 msgstr "Décrire le spectre"
 
-#: ui/dialogs/accessible_help.py:151
+#: ui/dialogs/accessible_help.py:161
 msgid "Zoom in / out"
 msgstr "Zoom avant / arrière"
 
-#: ui/dialogs/accessible_help.py:152
+#: ui/dialogs/accessible_help.py:162
 msgid "Reset zoom"
 msgstr "Réinitialiser le zoom"
 
-#: ui/dialogs/accessible_help.py:153
+#: ui/dialogs/accessible_help.py:163
 msgid "Sonification snapshot sweep"
 msgstr "Balayage instantané de sonification"
 
-#: ui/dialogs/accessible_help.py:155
+#: ui/dialogs/accessible_help.py:165
 msgid "Probe tone at cursor (hold)"
 msgstr "Tonalité de sonde au curseur (maintenir)"
 
-#: ui/dialogs/accessible_help.py:156
+#: ui/dialogs/accessible_help.py:166
 msgid "Move cursor while probing"
 msgstr "Déplacer le curseur durant le sondage"
 
-#: ui/dialogs/accessible_help.py:157
+#: ui/dialogs/accessible_help.py:167
 msgid "Step cursor left / right"
 msgstr "Déplacer le curseur à gauche / à droite"
 
-#: ui/dialogs/accessible_help.py:158
+#: ui/dialogs/accessible_help.py:168
 msgid "Reset cursor to centre, clear offset"
 msgstr "Remettre le curseur au centre, supprimer le décalage"
 
-#: ui/dialogs/accessible_help.py:159
+#: ui/dialogs/accessible_help.py:169
 msgid "Speak cursor frequency and power"
 msgstr "Annoncer la fréquence et la puissance du curseur"
 
-#: ui/dialogs/accessible_help.py:160
+#: ui/dialogs/accessible_help.py:170
 msgid "Tune LO to cursor, clear offset"
 msgstr "Accorder LO au curseur, effacer le décalage"
 
-#: ui/dialogs/accessible_help.py:161
+#: ui/dialogs/accessible_help.py:171
 msgid "Toggle demod follows cursor"
 msgstr "Activer/désactiver démodulation suit curseur"
 
-#: ui/dialogs/accessible_help.py:163
+#: ui/dialogs/accessible_help.py:173
 msgid "Dialogs"
 msgstr "Boîtes de dialogue"
 
-#: ui/dialogs/accessible_help.py:164 ui/dialogs/rf_dialog.py:53 ui/dialogs/rf_dialog.py:56
+#: ui/dialogs/accessible_help.py:174 ui/dialogs/rf_dialog.py:53 ui/dialogs/rf_dialog.py:56
 msgid "RF Settings"
 msgstr "Paramètres RF"
 
-#: ui/dialogs/accessible_help.py:165 ui/dialogs/spectrum_dialog.py:28 ui/dialogs/spectrum_dialog.py:31
+#: ui/dialogs/accessible_help.py:175 ui/dialogs/spectrum_dialog.py:28 ui/dialogs/spectrum_dialog.py:31
 msgid "Spectrum Settings"
 msgstr "Paramètres du Spectre"
 
-#: ui/dialogs/accessible_help.py:166 ui/dialogs/audio_dialog.py:27 ui/dialogs/audio_dialog.py:30
+#: ui/dialogs/accessible_help.py:176 ui/dialogs/audio_dialog.py:29 ui/dialogs/audio_dialog.py:32
 msgid "Audio Settings"
 msgstr "Paramètres Audio"
 
-#: ui/dialogs/accessible_help.py:167 ui/dialogs/recording_dialog.py:21
+#: ui/dialogs/accessible_help.py:177 ui/dialogs/recording_dialog.py:21
 #: ui/dialogs/recording_dialog.py:24
 msgid "Recording Settings"
 msgstr "Paramètres d'enregistrement"
 
-#: ui/dialogs/accessible_help.py:168 ui/dialogs/general_dialog.py:29 ui/dialogs/general_dialog.py:32
+#: ui/dialogs/accessible_help.py:178 ui/dialogs/general_dialog.py:29 ui/dialogs/general_dialog.py:32
 msgid "Language & Region"
 msgstr "Langue et Région"
 
-#: ui/dialogs/accessible_help.py:169 ui/dialogs/scanner_dialog.py:58
+#: ui/dialogs/accessible_help.py:179 ui/dialogs/repeater_cat_dialog.py:18
+#: ui/dialogs/repeater_cat_dialog.py:21
+msgid "Repeater & CAT Control"
+msgstr "Relais et contrôle CAT"
+
+#: ui/dialogs/accessible_help.py:180 ui/dialogs/scanner_dialog.py:58
 msgid "Scanner"
 msgstr "Scanner"
 
-#: ui/dialogs/accessible_help.py:171 ui/dialogs/bands_dialog.py:33
+#: ui/dialogs/accessible_help.py:182 ui/dialogs/bands_dialog.py:33
 msgid "Bands"
 msgstr "Bandes"
 
-#: ui/dialogs/accessible_help.py:172
+#: ui/dialogs/accessible_help.py:183
 msgid "Remote SDR settings"
 msgstr "Paramètres SDR distant"
 
-#: ui/dialogs/accessible_help.py:173
+#: ui/dialogs/accessible_help.py:184
 msgid "User Guide"
 msgstr "Guide de l'utilisateur"
 
-#: ui/dialogs/accessible_help.py:174
+#: ui/dialogs/accessible_help.py:185
 msgid "Keyboard Shortcuts (this window)"
 msgstr "Raccourcis clavier (cette fenêtre)"
 
-#: ui/dialogs/accessible_help.py:176
+#: ui/dialogs/accessible_help.py:187
 msgid "Scanner (when open)"
 msgstr "Scanner (lorsqu'il est ouvert)"
 
-#: ui/dialogs/accessible_help.py:177 ui/dialogs/scanner_dialog.py:154
+#: ui/dialogs/accessible_help.py:188 ui/dialogs/scanner_dialog.py:154
 msgid "Hold on frequency"
 msgstr "Garder la fréquence"
 
-#: ui/dialogs/accessible_help.py:178
+#: ui/dialogs/accessible_help.py:189
 msgid "Skip to next"
 msgstr "Aller au suivant"
 
-#: ui/dialogs/accessible_help.py:179 ui/dialogs/scanner_dialog.py:156
+#: ui/dialogs/accessible_help.py:190 ui/dialogs/scanner_dialog.py:156
 msgid "Stop scan"
 msgstr "Arrêter le balayage"
 
-#: ui/dialogs/accessible_help.py:192
+#: ui/dialogs/accessible_help.py:203
 msgid "Action"
 msgstr "Action"
 
-#: ui/dialogs/accessible_help.py:192
+#: ui/dialogs/accessible_help.py:203
 msgid "Key(s)"
 msgstr "Touche(s)"
 
-#: ui/dialogs/accessible_help.py:207
+#: ui/dialogs/accessible_help.py:218
 msgid "Keyboard Shortcuts — AccessDR"
 msgstr "Raccourcis clavier — AccessDR"
 
-#: ui/dialogs/audio_dialog.py:48
+#: ui/dialogs/audio_dialog.py:51
 msgid "Default"
 msgstr "Défaut"
 
-#: ui/dialogs/audio_dialog.py:52
+#: ui/dialogs/audio_dialog.py:55
 msgid "Output Device:"
 msgstr "Périphérique de Sortie:"
 
-#: ui/dialogs/audio_dialog.py:53
+#: ui/dialogs/audio_dialog.py:56
 msgid "Audio output device"
 msgstr "Périphérique de sortie audio"
 
-#: ui/dialogs/audio_dialog.py:64
+#: ui/dialogs/audio_dialog.py:67
 msgid "Audio Buffer (samples):"
 msgstr "Tampon Audio (samples):"
 
-#: ui/dialogs/audio_dialog.py:65
+#: ui/dialogs/audio_dialog.py:68
 msgid "Audio buffer size"
 msgstr "Taille du tampon audio"
 
-#: ui/dialogs/audio_dialog.py:72
+#: ui/dialogs/audio_dialog.py:75
 msgid "Squelch Hang (ms):"
 msgstr "Maintien du squelch (ms) :"
 
-#: ui/dialogs/audio_dialog.py:75
+#: ui/dialogs/audio_dialog.py:78
 msgid "Squelch hang time milliseconds"
 msgstr "Temps de maintien du squelch en millisecondes"
 
-#: ui/dialogs/audio_dialog.py:80
+#: ui/dialogs/audio_dialog.py:83
 msgid "Squelch Hysteresis (dB):"
 msgstr "Hystérésis du squelch (dB) :"
 
-#: ui/dialogs/audio_dialog.py:83
+#: ui/dialogs/audio_dialog.py:86
 msgid "Squelch hysteresis dB"
 msgstr "Hystérésis du squelch en dB"
+
+#: ui/dialogs/audio_dialog.py:94
+msgid "Digital Noise Reduction (DNR)"
+msgstr "Réduction numérique du bruit (DNR)"
+
+#: ui/dialogs/audio_dialog.py:95
+msgid "Digital Noise Reduction"
+msgstr "Réduction numérique du bruit"
+
+#: ui/dialogs/audio_dialog.py:100
+msgid "DNR Strength (%):"
+msgstr "Intensité DNR (%) :"
+
+#: ui/dialogs/audio_dialog.py:104
+msgid "DNR strength percent"
+msgstr "Pourcentage d'intensité DNR"
+
+#: ui/dialogs/audio_dialog.py:108
+msgid "Notch Filter:"
+msgstr "Filtre notch :"
+
+#: ui/dialogs/audio_dialog.py:112
+msgid "Notch filter mode"
+msgstr "Mode du filtre notch"
+
+#: ui/dialogs/audio_dialog.py:121
+msgid "Manual Notch Frequency (Hz):"
+msgstr "Fréquence notch manuelle (Hz) :"
+
+#: ui/dialogs/audio_dialog.py:125
+msgid "Manual notch frequency Hz"
+msgstr "Fréquence du filtre notch manuel en Hz"
+
+#: ui/dialogs/audio_dialog.py:130
+msgid "Audio AGC:"
+msgstr "AGC audio :"
+
+#: ui/dialogs/audio_dialog.py:134
+msgid "Audio AGC mode"
+msgstr "Mode AGC audio"
 
 #: ui/dialogs/bands_dialog.py:36
 msgid "Bands dialog"
@@ -1596,6 +1898,66 @@ msgstr "Installez ffmpeg et ajoutez-le au PATH pour activer les formats FLAC, OG
 #: ui/dialogs/recording_dialog.py:110
 msgid "Choose recording folder"
 msgstr "Choisir le dossier d'enregistrement"
+
+#: ui/dialogs/repeater_cat_dialog.py:34
+msgid "Repeater & Split"
+msgstr "Relais et Split"
+
+#: ui/dialogs/repeater_cat_dialog.py:39
+msgid "Repeater shift:"
+msgstr "Décalage relais :"
+
+#: ui/dialogs/repeater_cat_dialog.py:43
+msgid "Repeater shift"
+msgstr "Décalage relais"
+
+#: ui/dialogs/repeater_cat_dialog.py:51
+msgid "Repeater offset:"
+msgstr "Écart relais :"
+
+#: ui/dialogs/repeater_cat_dialog.py:54
+msgid "Repeater offset"
+msgstr "Écart relais"
+
+#: ui/dialogs/repeater_cat_dialog.py:55
+msgid "Repeater offset unit"
+msgstr "Unité d'écart relais"
+
+#: ui/dialogs/repeater_cat_dialog.py:64
+msgid "Split operation (RX active VFO, TX inactive VFO)"
+msgstr "Mode Split (RX sur VFO actif, TX sur VFO inactif)"
+
+#: ui/dialogs/repeater_cat_dialog.py:65
+msgid "Split operation"
+msgstr "Mode Split"
+
+#: ui/dialogs/repeater_cat_dialog.py:74
+msgid "CAT Control (Hamlib rigctld)"
+msgstr "Contrôle CAT (Hamlib rigctld)"
+
+#: ui/dialogs/repeater_cat_dialog.py:82 ui/dialogs/repeater_cat_dialog.py:83
+msgid "Enable Hamlib rigctld TCP server"
+msgstr "Activer le serveur TCP Hamlib rigctld"
+
+#: ui/dialogs/repeater_cat_dialog.py:88
+msgid "Bind address:"
+msgstr "Adresse d'écoute :"
+
+#: ui/dialogs/repeater_cat_dialog.py:92
+msgid "CAT bind address"
+msgstr "Adresse d'écoute CAT"
+
+#: ui/dialogs/repeater_cat_dialog.py:96
+msgid "TCP port:"
+msgstr "Port TCP :"
+
+#: ui/dialogs/repeater_cat_dialog.py:102
+msgid "CAT TCP port"
+msgstr "Port TCP CAT"
+
+#: ui/dialogs/repeater_cat_dialog.py:110
+msgid "Compatible with WSJT-X, FLDIGI, JS8Call, Dire Wolf, and Gpredict (select Hamlib NET rigctl)."
+msgstr "Compatible avec WSJT-X, FLDIGI, JS8Call, Dire Wolf et Gpredict (sélectionnez Hamlib NET rigctl)."
 
 #: ui/dialogs/rf_dialog.py:37
 msgid "I-branch"
@@ -1984,13 +2346,6 @@ msgstr "{start} à {stop}, pas {step}, {mode}"
 #: ui/dialogs/scanner_dialog.py:270
 msgid "No channel maps."
 msgstr "Aucune carte de canaux."
-
-#: ui/dialogs/scanner_dialog.py:275
-#, python-brace-format
-msgid "{count} channel."
-msgid_plural "{count} channels."
-msgstr[0] "{count} canal."
-msgstr[1] "{count} canaux."
 
 #: ui/dialogs/scanner_dialog.py:313 ui/panels/scenes_panel.py:398 ui/panels/scenes_panel.py:406
 msgid "No band selected."
@@ -3268,4 +3623,7 @@ msgstr "Plan de bandes importé."
 
 #~ msgid "Default frequency (MHz, optional):"
 #~ msgstr "Fréquence par défaut (MHz, facultatif) :"
+
+#~ msgid "VFO, {scene}, {freq}"
+#~ msgstr "VFO, {scene}, {freq}"
 

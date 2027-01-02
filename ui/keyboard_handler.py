@@ -26,6 +26,18 @@ FREQ_DOWN_FAST = "freq_down_fast"
 OPEN_FREQ_DIALOG = "open_freq_dialog"
 OPEN_DEMOD_FREQ_DIALOG = "open_demod_freq_dialog"
 
+# --- VFO A/B, Split & Repeater ---
+SWAP_VFO = "swap_vfo"
+COPY_VFO = "copy_vfo"
+TOGGLE_SPLIT = "toggle_split"
+CYCLE_REPEATER_SHIFT = "cycle_repeater_shift"
+TOGGLE_REVERSE = "toggle_reverse"
+
+# --- Audio DSP FX ---
+TOGGLE_DNR = "toggle_dnr"
+CYCLE_NOTCH = "cycle_notch"
+CYCLE_AUDIO_AGC = "cycle_audio_agc"
+
 # --- Mode selection ---
 MODE_SELECT_START = "mode_select_start"
 
@@ -40,6 +52,8 @@ SCENE_NEXT = "scene_next"
 START_STOP = "start_stop"
 TOGGLE_MUTE = "toggle_mute"
 TOGGLE_RECORDING = "toggle_recording"
+TOGGLE_IQ_RECORDING = "toggle_iq_recording"
+OPEN_IQ_PLAYBACK = "open_iq_playback"
 
 # --- Info ---
 ANNOUNCE_INFO = "announce_info"
@@ -87,6 +101,7 @@ OPEN_AUDIO_DIALOG = "open_audio_dialog"
 OPEN_RTL_TCP_DIALOG = "open_rtl_tcp_dialog"
 OPEN_RECORDING_DIALOG = "open_recording_dialog"
 OPEN_GENERAL_DIALOG = "open_general_dialog"
+OPEN_REPEATER_CAT_DIALOG = "open_repeater_cat_dialog"
 OPEN_USER_GUIDE = "open_user_guide"
 
 # --- Window ---
@@ -106,7 +121,8 @@ CLOSE_WINDOW = "close_window"
 # Work in both modes (radio control, volume/squelch/mute, info, mode toggle,
 # recording, and every menu/dialog opener).
 GLOBAL_ACTIONS = frozenset({
-    START_STOP, TOGGLE_MUTE, TOGGLE_RECORDING, ANNOUNCE_INFO, ANNOUNCE_SIGNAL,
+    START_STOP, TOGGLE_MUTE, TOGGLE_RECORDING, TOGGLE_IQ_RECORDING, OPEN_IQ_PLAYBACK,
+    ANNOUNCE_INFO, ANNOUNCE_SIGNAL,
     VOLUME_UP, VOLUME_DOWN,
     SQUELCH_UP, SQUELCH_DOWN, SQUELCH_TOGGLE, SQUELCH_MONITOR,
     GAIN_UP, GAIN_DOWN,
@@ -116,11 +132,11 @@ GLOBAL_ACTIONS = frozenset({
     OPEN_RF_DIALOG, OPEN_SPECTRUM_DIALOG, OPEN_SCANNER_DIALOG,
     OPEN_CHANNELS_DIALOG, OPEN_BANDS_DIALOG, OPEN_AUDIO_DIALOG,
     OPEN_RTL_TCP_DIALOG, OPEN_RECORDING_DIALOG, OPEN_GENERAL_DIALOG,
-    OPEN_USER_GUIDE,
+    OPEN_REPEATER_CAT_DIALOG, OPEN_USER_GUIDE,
     OPEN_FREQ_DIALOG, OPEN_DEMOD_FREQ_DIALOG,
 })
 
-# VFO only: spectrum, cursor, and free-tuning actions.
+# VFO only: spectrum, cursor, DSP FX, VFO A/B, and free-tuning actions.
 VFO_ACTIONS = frozenset({
     SPEAK_PEAKS, DESCRIBE_SPECTRUM, ZOOM_IN, ZOOM_OUT, ZOOM_RESET,
     SNAPSHOT, TOGGLE_SWEEP,
@@ -128,6 +144,8 @@ VFO_ACTIONS = frozenset({
     RESET_CURSOR, SPEAK_CURSOR, TUNE_TO_CURSOR, TOGGLE_DEMOD_FOLLOWS,
     FREQ_UP, FREQ_DOWN, FREQ_UP_FAST, FREQ_DOWN_FAST,
     CYCLE_STEP, CYCLE_STEP_BACK, CYCLE_FREQ_UNIT,
+    SWAP_VFO, COPY_VFO, TOGGLE_SPLIT, CYCLE_REPEATER_SHIFT, TOGGLE_REVERSE,
+    TOGGLE_DNR, CYCLE_NOTCH, CYCLE_AUDIO_AGC,
     MODE_SELECT_START, SCENE_PREV, SCENE_NEXT,
     ANNOUNCE_LO, ANNOUNCE_LISTEN,
 })
@@ -162,6 +180,18 @@ def _build_keymap() -> dict[tuple[int, int], str]:
         (wx.WXK_DOWN, NONE):        FREQ_DOWN,
         (wx.WXK_UP, S):             FREQ_UP_FAST,
         (wx.WXK_DOWN, S):           FREQ_DOWN_FAST,
+
+        # VFO A/B, Split & Repeater
+        (ord("X"), NONE):            SWAP_VFO,
+        (ord("X"), S):               COPY_VFO,
+        (ord("P"), S):               TOGGLE_SPLIT,
+        (ord("O"), S):               CYCLE_REPEATER_SHIFT,
+        (ord("V"), S):               TOGGLE_REVERSE,
+
+        # Audio DSP FX
+        (ord("N"), NONE):            TOGGLE_DNR,
+        (ord("N"), S):               CYCLE_NOTCH,
+        (ord("A"), NONE):            CYCLE_AUDIO_AGC,
 
         # Mode
         (ord("M"), NONE):            MODE_SELECT_START,
@@ -227,10 +257,13 @@ def _build_keymap() -> dict[tuple[int, int], str]:
         (ord("G"), M):               OPEN_RTL_TCP_DIALOG,
         (ord("E"), M):               OPEN_RECORDING_DIALOG,
         (ord("L"), M):               OPEN_GENERAL_DIALOG,
+        (ord("K"), M):               OPEN_REPEATER_CAT_DIALOG,
+        (ord("I"), M):               OPEN_IQ_PLAYBACK,
         (ord("H"), M):               OPEN_USER_GUIDE,
 
         # Recording
         (ord("R"), NONE):            TOGGLE_RECORDING,
+        (ord("R"), S):               TOGGLE_IQ_RECORDING,
 
         # Help
         (wx.WXK_F1, NONE):          OPEN_HELP,

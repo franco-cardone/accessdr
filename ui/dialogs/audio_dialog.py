@@ -6,11 +6,12 @@ Allows selection of the sounddevice output device and buffer size.
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Callable, Optional
 
 import wx
 from config.settings import Settings
 from core.audio import AudioOutput
+from core.dsp.audio_fx import AGC_MODE_CHOICES, AGC_MODES, NOTCH_MODE_CHOICES, NOTCH_MODES
 
 
 class AudioDialog(wx.Dialog):
@@ -21,6 +22,7 @@ class AudioDialog(wx.Dialog):
         parent: wx.Window,
         settings: Settings,
         audio: AudioOutput,
+        on_fx_changed: Optional[Callable[[], None]] = None,
     ) -> None:
         super().__init__(
             parent,
@@ -30,6 +32,7 @@ class AudioDialog(wx.Dialog):
         self.SetName(_("Audio Settings"))
         self._settings = settings
         self._audio = audio
+        self._on_fx_changed = on_fx_changed
         self._build_ui()
         self.Fit()
         self.SetMinSize(self.GetSize())
@@ -84,6 +87,58 @@ class AudioDialog(wx.Dialog):
         )
         grid.Add(self._hyst_spin, 1, wx.EXPAND)
 
+        # --- Audio DSP: DNR, Notch filter, Audio AGC ---
+        grid.Add(wx.StaticText(panel, label=""), 0)
+        self._dnr_cb = wx.CheckBox(
+            panel,
+            label=_("Digital Noise Reduction (DNR)"),
+            name=_("Digital Noise Reduction"),
+        )
+        self._dnr_cb.SetValue(bool(getattr(self._settings, "dnr_enabled", False)))
+        grid.Add(self._dnr_cb, 1, wx.EXPAND)
+
+        grid.Add(wx.StaticText(panel, label=_("DNR Strength (%):")), 0, wx.ALIGN_CENTER_VERTICAL)
+        dnr_pct = max(0, min(100, round(getattr(self._settings, "dnr_strength", 0.6) * 100)))
+        self._dnr_spin = wx.SpinCtrl(
+            panel, min=0, max=100, value=str(dnr_pct),
+            name=_("DNR strength percent"),
+        )
+        grid.Add(self._dnr_spin, 1, wx.EXPAND)
+
+        grid.Add(wx.StaticText(panel, label=_("Notch Filter:")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self._notch_choice = wx.Choice(
+            panel,
+            choices=[_(lbl) for _code, lbl in NOTCH_MODE_CHOICES],
+            name=_("Notch filter mode"),
+        )
+        cur_notch = getattr(self._settings, "notch_mode", "off")
+        self._notch_choice.SetSelection(
+            NOTCH_MODES.index(cur_notch) if cur_notch in NOTCH_MODES else 0
+        )
+        self._notch_choice.Bind(wx.EVT_CHOICE, self._on_notch_mode_change)
+        grid.Add(self._notch_choice, 1, wx.EXPAND)
+
+        grid.Add(wx.StaticText(panel, label=_("Manual Notch Frequency (Hz):")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self._notch_freq_spin = wx.SpinCtrl(
+            panel, min=80, max=4000,
+            value=str(int(getattr(self._settings, "notch_freq_hz", 1000))),
+            name=_("Manual notch frequency Hz"),
+        )
+        grid.Add(self._notch_freq_spin, 1, wx.EXPAND)
+        self._notch_freq_spin.Enable(cur_notch == "manual")
+
+        grid.Add(wx.StaticText(panel, label=_("Audio AGC:")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self._agc_choice = wx.Choice(
+            panel,
+            choices=[_(lbl) for _code, lbl in AGC_MODE_CHOICES],
+            name=_("Audio AGC mode"),
+        )
+        cur_agc = getattr(self._settings, "audio_agc_mode", "off")
+        self._agc_choice.SetSelection(
+            AGC_MODES.index(cur_agc) if cur_agc in AGC_MODES else 0
+        )
+        grid.Add(self._agc_choice, 1, wx.EXPAND)
+
         sizer.Add(grid, 0, wx.EXPAND | wx.ALL, 12)
 
         panel.SetSizer(sizer)
@@ -105,6 +160,11 @@ class AudioDialog(wx.Dialog):
 
     # ------------------------------------------------------------------
 
+    def _on_notch_mode_change(self, _event: wx.CommandEvent) -> None:
+        idx = self._notch_choice.GetSelection()
+        mode = NOTCH_MODES[idx] if 0 <= idx < len(NOTCH_MODES) else "off"
+        self._notch_freq_spin.Enable(mode == "manual")
+
     def _on_ok(self, _event: wx.CommandEvent) -> None:
         sel_idx = self._device_choice.GetSelection()
         self._settings.audio_device = (
@@ -115,8 +175,18 @@ class AudioDialog(wx.Dialog):
             self._settings.audio_buffer_size = self._buf_sizes[idx]
         self._settings.squelch_hang_ms = float(self._hang_spin.GetValue())
         self._settings.squelch_hysteresis_db = float(self._hyst_spin.GetValue())
+        self._settings.dnr_enabled = self._dnr_cb.GetValue()
+        self._settings.dnr_strength = self._dnr_spin.GetValue() / 100.0
+        n_idx = self._notch_choice.GetSelection()
+        self._settings.notch_mode = NOTCH_MODES[n_idx] if 0 <= n_idx < len(NOTCH_MODES) else "off"
+        self._settings.notch_freq_hz = int(self._notch_freq_spin.GetValue())
+        a_idx = self._agc_choice.GetSelection()
+        self._settings.audio_agc_mode = AGC_MODES[a_idx] if 0 <= a_idx < len(AGC_MODES) else "off"
+
         # Apply live so the change is audible without a restart.
         self._audio.squelch_hang_ms = self._settings.squelch_hang_ms
         self._audio.squelch_hysteresis_db = self._settings.squelch_hysteresis_db
+        if self._on_fx_changed is not None:
+            self._on_fx_changed()
         self._settings.save()
         self.EndModal(wx.ID_OK)
